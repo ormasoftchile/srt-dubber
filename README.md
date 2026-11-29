@@ -152,6 +152,14 @@ the local computer, name them `1.wav`, `2.wav`, and so on by subtitle index,
 then copy the directory to the remote computer and use `--assemble-with-takes`.
 This avoids remote microphone compression.
 
+### Recording quality
+
+Microphone capture uses 48 kHz mono 32-bit floating-point WAV on the raw take
+path. Playback and processed takes use 48 kHz audio, and final MP4 audio is
+encoded as 256 kbps AAC. A few remote-desktop and Bluetooth drivers may still
+limit or resample the input signal; in that case, selecting the microphone
+directly or recording locally produces the closest quality to the source device.
+
 ## Output layout
 
 Files are created beside the input SRT:
