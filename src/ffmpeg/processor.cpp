@@ -59,7 +59,8 @@ bool FfmpegProcessor::normalize(const std::filesystem::path& in,
                                 const std::filesystem::path& out)
 {
     std::string cmd = std::format(
-        "ffmpeg -y -i {} -af loudnorm=I=-16:TP=-1.5:LRA=11 {} {}",
+        "ffmpeg -y -i {} -af loudnorm=I=-16:TP=-1.5:LRA=11 "
+        "-ar 48000 -c:a pcm_f32le {} {}",
         q(in), q(out), kDevNull);
     return run(cmd);
 }

@@ -13,7 +13,7 @@ public:
     explicit AudioRecorder(int device_index = -1);
     ~AudioRecorder();
 
-    // Begin capturing audio and writing to output_wav (PCM 16-bit, mono, 44100 Hz).
+    // Begin capturing audio and writing to output_wav (32-bit float, mono, 48000 Hz).
     bool start(const std::filesystem::path& output_wav);
 
     // Stop capturing and flush the WAV file. Safe to call from any thread.
@@ -37,13 +37,15 @@ public:
 
 private:
     // Samples to discard after device start to let the device settle before
-    // writing audio. 500 ms at 44100 Hz is enough to mask the typical pop /
-    // brief silence at the start of capture on built-in mics. Bluetooth
+    // writing audio. 500 ms at 48000 Hz is enough to mask the typical pop /
+    // brief silence at the start of capture on built-in mics. 48000 Hz is used
+    // to match the native professional-audio workflow and avoid 44.1 kHz
+    // conversion. Bluetooth
     // headsets may need longer; the recording flow already overlaps device
     // init with the 3-2-1 countdown, and the countdown holds on "1" until
     // is_warming_up() returns false, so a longer per-device delay is absorbed
     // by the countdown rather than appearing as post-Go! latency.
-    static constexpr unsigned int kWarmupSamples = 44100 / 2;
+    static constexpr unsigned int kWarmupSamples = 48000 / 2;
 
     int         m_device_index {-1};
 

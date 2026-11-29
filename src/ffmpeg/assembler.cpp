@@ -162,7 +162,7 @@ std::string build_timeline_extension_command(
         cmd += " -map \"[aout]\"";
     cmd += " -map_metadata 0 -c:v libx264 -preset medium -crf 18 -pix_fmt yuv420p";
     if (source_has_audio)
-        cmd += " -c:a aac";
+        cmd += " -c:a aac -b:a 256k -ar 48000";
     else
         cmd += " -an";
     cmd += std::format(" {} {}", qa(output), kDevNull);
@@ -186,7 +186,7 @@ std::string build_mux_command(
             "ffmpeg -y -i {} -i {} -map 0:v:0 -map 1:a:0",
             qa(video_input), qa(voiceover_input));
     }
-    cmd += " -map_metadata 0 -c:v copy -c:a aac";
+    cmd += " -map_metadata 0 -c:v copy -c:a aac -b:a 256k -ar 48000";
     if (video_duration_ms > 0) {
         cmd += std::format(" -t {}.{:03d}", video_duration_ms / 1000, video_duration_ms % 1000);
     }

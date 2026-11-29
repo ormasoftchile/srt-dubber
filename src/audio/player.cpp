@@ -15,13 +15,13 @@ struct PlayerContext {
     ma_decoder   decoder {};
     ma_device    device  {};
     // Silence pre-roll: discard output for this many frames while BT hardware
-    // stabilises. ~200ms at 44100 Hz.
-    static constexpr unsigned int kWarmupFrames = 44100 * 200 / 1000; // 8820
+    // stabilises. ~200ms at 48000 Hz.
+    static constexpr unsigned int kWarmupFrames = 48000 * 200 / 1000; // 9600
     std::atomic<unsigned int> warmup_remaining {kWarmupFrames};
     // Silence post-roll: output silence for this many frames after decoder EOF
     // so hardware playback buffers (e.g. Bluetooth / OS mixer) finish draining
-    // before playback is stopped. ~250ms at 44100 Hz.
-    static constexpr unsigned int kPostrollFrames = 44100 * 250 / 1000; // 11025
+    // before playback is stopped. ~250ms at 48000 Hz.
+    static constexpr unsigned int kPostrollFrames = 48000 * 250 / 1000; // 12000
     std::atomic<unsigned int> postroll_remaining {kPostrollFrames};
     std::atomic<bool>         eof_reached {false};
 };
@@ -102,9 +102,9 @@ bool AudioPlayer::play(const std::filesystem::path& wav_path)
     ctx->player  = this;
 
     // Open decoder (auto-detects sample rate / channels from WAV header,
-    // but we request s16 / mono / 44100 for consistency).
+    // but we request f32 / mono / 48000 for the recording format).
     ma_decoder_config dec_cfg = ma_decoder_config_init(
-        ma_format_s16, 1, 44100);
+        ma_format_f32, 1, 48000);
     if (ma_decoder_init_file(wav_path.string().c_str(), &dec_cfg, &ctx->decoder)
             != MA_SUCCESS) {
         delete ctx;
@@ -113,9 +113,9 @@ bool AudioPlayer::play(const std::filesystem::path& wav_path)
 
     // Open playback device backed by the decoder.
     ma_device_config dev_cfg  = ma_device_config_init(ma_device_type_playback);
-    dev_cfg.playback.format   = ma_format_s16;
+    dev_cfg.playback.format   = ma_format_f32;
     dev_cfg.playback.channels = 1;
-    dev_cfg.sampleRate        = 44100;
+    dev_cfg.sampleRate        = 48000;
     dev_cfg.dataCallback      = AudioPlayer::data_callback;
     dev_cfg.pUserData         = ctx;
 

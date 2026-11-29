@@ -64,10 +64,10 @@ void AudioRecorder::data_callback(ma_device* device,
         return;
 
     // Track peak sample for diagnostics.
-    const auto* samples = static_cast<const int16_t*>(pInput);
+    const auto* samples = static_cast<const float*>(pInput);
     int32_t peak = self->m_peak_sample.load(std::memory_order_relaxed);
     for (unsigned int i = 0; i < frameCount; ++i) {
-        int32_t abs_val = samples[i] < 0 ? -samples[i] : samples[i];
+        int32_t abs_val = static_cast<int32_t>(std::abs(samples[i]) * 32767.0f);
         if (abs_val > peak) peak = abs_val;
     }
     self->m_peak_sample.store(peak, std::memory_order_relaxed);
@@ -114,9 +114,9 @@ bool AudioRecorder::start(const std::filesystem::path& output_wav)
     // --- encoder ---
     ma_encoder_config enc_cfg = ma_encoder_config_init(
         ma_encoding_format_wav,
-        ma_format_s16,
+        ma_format_f32,
         /*channels=*/1,
-        /*sampleRate=*/44100
+        /*sampleRate=*/48000
     );
 
     const ma_result encoder_result = ma_encoder_init_file(
@@ -132,9 +132,9 @@ bool AudioRecorder::start(const std::filesystem::path& output_wav)
 
     // --- capture device ---
     ma_device_config dev_cfg = ma_device_config_init(ma_device_type_capture);
-    dev_cfg.capture.format   = ma_format_s16;
+    dev_cfg.capture.format   = ma_format_f32;
     dev_cfg.capture.channels = 1;
-    dev_cfg.sampleRate        = 44100;
+    dev_cfg.sampleRate        = 48000;
     dev_cfg.dataCallback      = AudioRecorder::data_callback;
     dev_cfg.pUserData         = this;
 
@@ -175,9 +175,9 @@ bool AudioRecorder::start(const std::filesystem::path& output_wav)
 
     audio_log("[audio] Recording device: %s\n", m_device->capture.name);
 
-    if (m_device->sampleRate != 44100) {
+    if (m_device->sampleRate != 48000) {
         audio_log(
-            "[audio] Warning: device sample rate is %u Hz (requested 44100). "
+            "[audio] Warning: device sample rate is %u Hz (requested 48000). "
             "Audio quality may be reduced.\n",
             m_device->sampleRate);
     }
