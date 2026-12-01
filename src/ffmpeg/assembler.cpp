@@ -1,11 +1,16 @@
 #include "ffmpeg/assembler.hpp"
+#include "ffmpeg/tooling.hpp"
 
 #include <array>
 #include <cstdio>
 #include <cstdlib>
+#include <filesystem>
 #include <format>
+#include <fstream>
+#include <iterator>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -28,42 +33,70 @@ constexpr std::string_view kDevNull = "2>/dev/null";
 // Helpers
 // ---------------------------------------------------------------------------
 
-static bool run_asm(const std::string& cmd)
+// Run a command without a shell (so very long filter graphs are not limited
+// by cmd.exe line length), capturing stderr instead of discarding it. Returns
+// true on exit code 0; 'detail' receives the tail of the tool output and
+// 'exit_code' the raw exit code.
+static bool run_asm(const std::string& cmd, int& exit_code, std::string& detail)
 {
+    const std::string err_path = tooling::capture_file_path();
+
 #ifdef _WIN32
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE null_stream = CreateFileW(
         L"NUL", GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes,
         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (null_stream == INVALID_HANDLE_VALUE)
+    HANDLE err_stream = CreateFileA(
+        err_path.c_str(), GENERIC_WRITE,
+        FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes,
+        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
+    if (null_stream == INVALID_HANDLE_VALUE || err_stream == INVALID_HANDLE_VALUE) {
+        if (null_stream != INVALID_HANDLE_VALUE) CloseHandle(null_stream);
+        if (err_stream != INVALID_HANDLE_VALUE) CloseHandle(err_stream);
+        exit_code = 1;
         return false;
+    }
 
     STARTUPINFOA startup{};
     startup.cb = sizeof(startup);
     startup.dwFlags = STARTF_USESTDHANDLES;
     startup.hStdInput = null_stream;
-    startup.hStdOutput = null_stream;
-    startup.hStdError = null_stream;
+    startup.hStdOutput = err_stream;
+    startup.hStdError = err_stream;
     PROCESS_INFORMATION process{};
     std::string command = cmd;
     const bool started = CreateProcessA(
         nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
         nullptr, nullptr, &startup, &process) != FALSE;
     CloseHandle(null_stream);
-    if (!started)
-        return false;
-
-    const DWORD wait_result = WaitForSingleObject(process.hProcess, INFINITE);
-    DWORD exit_code = 1;
-    const bool success = wait_result == WAIT_OBJECT_0 &&
-        GetExitCodeProcess(process.hProcess, &exit_code) && exit_code == 0;
-    CloseHandle(process.hThread);
-    CloseHandle(process.hProcess);
-    return success;
+    CloseHandle(err_stream);
+    if (!started) {
+        // The command could not be started at all: in practice the tool is
+        // not installed or not on PATH. 9009 is the cmd.exe "command not
+        // recognized" code and maps to the "missing tool" diagnosis.
+        exit_code = 9009;
+    } else {
+        const DWORD wait_result = WaitForSingleObject(process.hProcess, INFINITE);
+        DWORD code = 1;
+        if (wait_result == WAIT_OBJECT_0)
+            GetExitCodeProcess(process.hProcess, &code);
+        exit_code = static_cast<int>(code);
+        CloseHandle(process.hThread);
+        CloseHandle(process.hProcess);
+    }
 #else
-    return std::system(cmd.c_str()) == 0;
+    exit_code = std::system((cmd + " 2>\"" + err_path + "\"").c_str());
 #endif
+
+    std::ifstream in(err_path, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)),
+                            std::istreambuf_iterator<char>());
+    in.close();
+    std::error_code ec;
+    std::filesystem::remove(err_path, ec);
+    detail = tooling::tail_detail(text, 6);
+    return exit_code == 0;
 }
 
 static std::string qa(const std::filesystem::path& p)
@@ -165,7 +198,8 @@ std::string build_timeline_extension_command(
         cmd += " -c:a aac -b:a 256k -ar 48000";
     else
         cmd += " -an";
-    cmd += std::format(" {} {}", qa(output), kDevNull);
+    // No shell redirection here: run_asm captures stderr itself.
+    cmd += " " + qa(output);
     return cmd;
 }
 
@@ -190,7 +224,8 @@ std::string build_mux_command(
     if (video_duration_ms > 0) {
         cmd += std::format(" -t {}.{:03d}", video_duration_ms / 1000, video_duration_ms % 1000);
     }
-    cmd += std::format(" {} {}", qa(video_output), kDevNull);
+    // No shell redirection here: run_asm captures stderr itself.
+    cmd += " " + qa(video_output);
     return cmd;
 }
 
@@ -286,11 +321,13 @@ AssembleResult FfmpegAssembler::assemble(
     std::format_to(std::back_inserter(filter_complex), "amix=inputs={}:normalize=0", clips.size());
 
     std::string cmd = std::format(
-        "ffmpeg -y{} -filter_complex \"{}\" {} {}",
-        inputs, filter_complex, qa(voiceover_out), kDevNull);
+        "ffmpeg -y{} -filter_complex \"{}\" {}",
+        inputs, filter_complex, qa(voiceover_out));
 
-    if (!run_asm(cmd)) {
-        res.error = "ffmpeg voiceover mix failed";
+    int exit_code = 0;
+    std::string detail;
+    if (!run_asm(cmd, exit_code, detail)) {
+        res.error = tooling::step_failure("ffmpeg voiceover mix", "ffmpeg", exit_code, detail);
         return res;
     }
 
@@ -308,8 +345,8 @@ AssembleResult FfmpegAssembler::assemble(
         extended_input = voiceover_out.parent_path() / ".timeline-extended.mp4";
         const std::string extend_cmd = build_timeline_extension_command(
             video_input, extended_input, timeline.holds, input_has_audio);
-        if (!run_asm(extend_cmd)) {
-            res.error = "ffmpeg timeline extension failed";
+        if (!run_asm(extend_cmd, exit_code, detail)) {
+            res.error = tooling::step_failure("ffmpeg timeline extension", "ffmpeg", exit_code, detail);
             return res;
         }
         mux_input = extended_input;
@@ -323,9 +360,9 @@ AssembleResult FfmpegAssembler::assemble(
         mux_input, voiceover_out, video_out, vid_dur + timeline.extension_ms,
         input_has_audio);
 
-    if (!run_asm(mux_cmd)) {
+    if (!run_asm(mux_cmd, exit_code, detail)) {
         if (!extended_input.empty()) std::filesystem::remove(extended_input);
-        res.error = "ffmpeg mux failed";
+        res.error = tooling::step_failure("ffmpeg mux", "ffmpeg", exit_code, detail);
         return res;
     }
 

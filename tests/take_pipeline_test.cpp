@@ -7,10 +7,15 @@
 #include <cmath>
 #include <chrono>
 #include <cstdio>
+#include <cstdlib>
 #include <filesystem>
 #include <fstream>
 #include <string>
 #include <vector>
+
+#ifdef _WIN32
+#include <windows.h>
+#endif
 
 static int failures = 0;
 
@@ -51,6 +56,31 @@ public:
             std::ofstream(output) << "processed";
         }
         return next_result;
+    }
+};
+
+// Simulates a machine where the external tools are not installed.
+class UnavailableProcessor final : public ffmpeg::TakeProcessor {
+public:
+    int calls = 0;
+
+    std::string check_tools() override {
+        return "ffmpeg is required to process takes but was not found on PATH.\n"
+               "Fix (Windows): winget install Gyan.FFmpeg   (then restart your terminal)";
+    }
+
+    int64_t get_duration_ms(const std::filesystem::path&) override {
+        return -1;
+    }
+
+    ffmpeg::ProcessResult process_take(
+        const std::filesystem::path&,
+        const std::filesystem::path& output,
+        int64_t) override
+    {
+        ++calls;
+        std::ofstream(output) << "processed";
+        return {.success = true, .duration_ms = 1};
     }
 };
 
@@ -184,6 +214,70 @@ static void test_prepares_narration_without_fitting_provisional_slot() {
     ASSERT_EQ(processor.last_slot_duration_ms, int64_t{0});
     ASSERT_EQ(entries[0].processed_duration_ms, int64_t{4123});
     ASSERT_EQ(entries[0].status, core::TakeStatus::ok);
+    fs::remove_all(root);
+}
+
+static void test_prepare_takes_fails_fast_when_tools_missing() {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "srt-dubber-tools-missing-test";
+    fs::remove_all(root);
+    fs::create_directories(root / "takes");
+    std::ofstream(root / "takes" / "1.wav") << "raw";
+
+    std::vector<core::ProjectEntry> entries(1);
+    entries[0].index = 1;
+    entries[0].start_ms = 0;
+    entries[0].slot_duration_ms = 2500;
+    entries[0].raw_take_path = (root / "takes" / "1.wav").string();
+
+    UnavailableProcessor processor;
+    const auto result = ffmpeg::prepare_takes(entries, root / "processed", processor);
+
+    // The dependency check must fail the run before any take is processed,
+    // and the message must show the cause and propose a fix.
+    ASSERT_TRUE(!result.success);
+    ASSERT_EQ(processor.calls, 0);
+    ASSERT_TRUE(result.error.find("not found on PATH") != std::string::npos);
+    ASSERT_TRUE(result.error.find("winget install Gyan.FFmpeg") != std::string::npos);
+    fs::remove_all(root);
+}
+
+static void test_missing_tool_error_shows_cause_and_proposes_fix() {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "srt-dubber-missing-tool-test";
+    fs::remove_all(root);
+    fs::create_directories(root);
+    write_test_wav(root / "input.wav");
+
+    // Hide ffmpeg/ffprobe from child processes by clearing PATH, then restore.
+    const std::string old_path = std::getenv("PATH") ? std::getenv("PATH") : "";
+#ifdef _WIN32
+    SetEnvironmentVariableA("PATH", "");
+#else
+    setenv("PATH", "", 1);
+#endif
+
+    ffmpeg::FfmpegProcessor processor;
+    const auto tool_error = processor.check_tools();
+    const auto result = processor.process_take(root / "input.wav", root / "output.wav", 0);
+
+#ifdef _WIN32
+    SetEnvironmentVariableA("PATH", old_path.c_str());
+#else
+    setenv("PATH", old_path.c_str(), 1);
+#endif
+
+    // The preflight check names the missing tool and proposes a fix.
+    ASSERT_TRUE(!tool_error.empty());
+    ASSERT_TRUE(tool_error.find("not found on PATH") != std::string::npos);
+    ASSERT_TRUE(tool_error.find("winget install Gyan.FFmpeg") != std::string::npos);
+    ASSERT_TRUE(tool_error.find("brew install ffmpeg") != std::string::npos);
+
+    // A step failure does the same instead of a bare "silence trim failed".
+    ASSERT_TRUE(!result.success);
+    ASSERT_TRUE(result.error.find("silence trim failed") != std::string::npos);
+    ASSERT_TRUE(result.error.find("not found on PATH") != std::string::npos);
+    ASSERT_TRUE(result.error.find("winget install Gyan.FFmpeg") != std::string::npos);
     fs::remove_all(root);
 }
 
@@ -495,6 +589,27 @@ static void test_processing_softens_edges_after_optional_tempo() {
     fs::remove_all(root);
 }
 
+static void test_assembler_error_shows_tool_output() {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / "srt-dubber-assembler-error-detail-test";
+    fs::remove_all(root);
+    fs::create_directories(root);
+    std::ofstream(root / "bad.wav") << "not audio";
+
+    std::vector<ffmpeg::ProcessedClip> clips = {
+        {.path = (root / "bad.wav").string(), .start_ms = 0, .duration_ms = 1000, .slot_duration_ms = 1000},
+    };
+
+    ffmpeg::FfmpegAssembler assembler;
+    const auto result = assembler.assemble(clips, 0, "", root / "voiceover.wav", {}, {});
+
+    // The error must show the tool's own words, not just the step name.
+    ASSERT_TRUE(!result.success);
+    ASSERT_TRUE(result.error.find("voiceover mix failed") != std::string::npos);
+    ASSERT_TRUE(result.error.size() > std::string("ffmpeg voiceover mix failed").size());
+    fs::remove_all(root);
+}
+
 static void test_assembler_handles_empty_video_cleanly() {
     namespace fs = std::filesystem;
     const auto root = fs::temp_directory_path() / "srt-dubber-assembler-empty-video-test";
@@ -553,6 +668,8 @@ static void test_assembler_handles_long_filter_command() {
 int main() {
     test_processes_raw_take_and_updates_entry();
     test_prepares_narration_without_fitting_provisional_slot();
+    test_prepare_takes_fails_fast_when_tools_missing();
+    test_missing_tool_error_shows_cause_and_proposes_fix();
     test_reuses_existing_processed_take();
     test_reprocesses_cached_audio_after_a_retake();
     test_recovers_missing_duration_from_existing_processed_take();
@@ -567,6 +684,7 @@ int main() {
     test_processing_keeps_margin_after_faint_final_sound();
     test_processing_preserves_short_trailing_word();
     test_processing_softens_edges_after_optional_tempo();
+    test_assembler_error_shows_tool_output();
     test_assembler_handles_empty_video_cleanly();
     test_assembler_handles_long_filter_command();
 

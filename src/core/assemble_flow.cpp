@@ -2,6 +2,20 @@
 
 namespace core {
 
+// Append payload to the log as separate lines so multi-line error messages
+// (root cause + proposed fix) stay readable in the TUI log pane.
+static void append_log_lines(AssembleState& state, const std::string& payload) {
+    std::size_t start = 0;
+    while (start <= payload.size()) {
+        const auto end  = payload.find('\n', start);
+        const auto line = payload.substr(start,
+            end == std::string::npos ? std::string::npos : end - start);
+        state.log_lines.push_back(line.empty() ? " " : line);
+        if (end == std::string::npos) break;
+        start = end + 1;
+    }
+}
+
 std::optional<AssembleCmd> parse_assemble_cmd(const std::string& key) {
     if (key == "q" || key == "b") return AssembleCmd::Back;
     return std::nullopt;
@@ -21,7 +35,7 @@ AssembleTransition assemble_step(AssembleState       state,
         case AssembleCmd::ProgressLine: {
             if (state.phase != AssemblePhase::Assembling)
                 return {state, {}};
-            state.log_lines.push_back(payload);
+            append_log_lines(state, payload);
             return {state, {AppendLog{payload}}};
         }
 
@@ -38,6 +52,9 @@ AssembleTransition assemble_step(AssembleState       state,
                 return {state, {}};
             state.phase     = AssemblePhase::Failed;
             state.error_msg = payload;
+            // Surface every line of the failure (root cause and proposed fix)
+            // in the log so the full message is visible on screen.
+            append_log_lines(state, payload);
             return {state, {}};
         }
 
@@ -65,10 +82,14 @@ AssembleRenderState assemble_render_state(const AssembleState& state) {
             phase_label = "complete";
             footer      = "✓ Complete: " + state.output_path;
             break;
-        case AssemblePhase::Failed:
+        case AssemblePhase::Failed: {
             phase_label = "failed";
-            footer      = "✗ Failed: " + state.error_msg;
+            // Keep the footer to a single line; the full message (including
+            // any proposed fix) is shown line-by-line in the log above.
+            const auto eol = state.error_msg.find('\n');
+            footer         = "✗ Failed: " + state.error_msg.substr(0, eol);
             break;
+        }
     }
 
     return AssembleRenderState{
