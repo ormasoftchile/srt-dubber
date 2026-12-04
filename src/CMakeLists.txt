@@ -1,5 +1,6 @@
 add_library(srt_dubber_lib STATIC
   srt/parser.cpp
+  srt/writer.cpp
   core/project.cpp
   core/resync.cpp
   core/recording_flow.cpp
@@ -8,6 +9,14 @@ add_library(srt_dubber_lib STATIC
   core/review_flow.cpp
   core/review_effect_dispatcher.cpp
   core/app_session.cpp
+  align/text_normalize.cpp
+  align/aligner.cpp
+  align/anchors.cpp
+  align/language.cpp
+  align/yaml_lite.cpp
+  align/manifest.cpp
+  align/vosk_asr.cpp
+  align/align_flow.cpp
   audio/recorder.cpp
   audio/player.cpp
   ffmpeg/processor.cpp
@@ -24,6 +33,7 @@ target_link_libraries(srt_dubber_lib PUBLIC
   ftxui::screen
   ftxui::dom
   ftxui::component
+  nlohmann_json::nlohmann_json
 )
 
 target_compile_definitions(srt_dubber_lib PUBLIC
