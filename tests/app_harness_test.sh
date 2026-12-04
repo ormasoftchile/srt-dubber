@@ -5,6 +5,12 @@
 
 set -euo pipefail
 
+# Windows Git-bash may resolve 'python3' to a Microsoft Store stub (or have no
+# working python3 at all); fall back to 'python' so these tests run everywhere.
+if ! python3 -c 'pass' >/dev/null 2>&1; then
+  python3() { python "$@"; }
+fi
+
 HARNESS="${1:-$(dirname "$0")/../build/app-harness}"
 
 if [[ ! -x "$HARNESS" ]]; then
