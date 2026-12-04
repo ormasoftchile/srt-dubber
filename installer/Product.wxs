@@ -41,6 +41,22 @@
                          Part="last"
                          Separator=";" />
           </Component>
+
+          <!-- Vosk speech recognition runtime, staged next to the executable
+               by the build (used by the align command). Apache-2.0 plus the
+               GCC runtime exceptions for the bundled helper DLLs. -->
+          <Component Id="VoskRuntime"
+                     Guid="AF9C80D9-67C5-4899-9697-ABCA821E06D8"
+                     Bitness="always64">
+            <File Id="LibVosk" Name="libvosk.dll" Source="$(var.BuildDir)\libvosk.dll" KeyPath="yes" />
+            <File Id="LibGccSeh" Name="libgcc_s_seh-1.dll" Source="$(var.BuildDir)\libgcc_s_seh-1.dll" />
+            <File Id="LibStdCpp" Name="libstdc++-6.dll" Source="$(var.BuildDir)\libstdc++-6.dll" />
+            <File Id="LibWinPthread" Name="libwinpthread-1.dll" Source="$(var.BuildDir)\libwinpthread-1.dll" />
+            <File Id="VoskLicense" Name="LICENSE.vosk.txt" Source="$(var.RepoRoot)\vendor\vosk\LICENSE.vosk.txt" />
+            <File Id="GccRuntimeLicense" Name="LICENSE.gcc-runtime.txt" Source="$(var.RepoRoot)\vendor\vosk\LICENSE.gcc-runtime.txt" />
+            <File Id="MingwRuntimeLicense" Name="LICENSE.mingw-runtime.txt" Source="$(var.RepoRoot)\vendor\vosk\LICENSE.mingw-runtime.txt" />
+            <File Id="WinpthreadsLicense" Name="LICENSE.winpthreads.txt" Source="$(var.RepoRoot)\vendor\vosk\LICENSE.winpthreads.txt" />
+          </Component>
         </Directory>
       </Directory>
     </StandardDirectory>
@@ -51,6 +67,13 @@
              Level="1"
              ConfigurableDirectory="INSTALLFOLDER">
       <ComponentRef Id="MainExecutable" />
+    </Feature>
+
+    <Feature Id="SpeechAlignment"
+             Title="Speech alignment (--align)"
+             Description="Vosk speech recognition runtime used to time subtitles against a video's audio."
+             Level="1">
+      <ComponentRef Id="VoskRuntime" />
     </Feature>
   </Package>
 </Wix>

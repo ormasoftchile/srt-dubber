@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(srt-dubber VERSION 0.1.6 LANGUAGES CXX)
+project(srt-dubber VERSION 0.2.0 LANGUAGES CXX)
 
 # Install git hooks so secret scanning runs before every commit.
 # Safe to run repeatedly; skipped in CI (no .git dir).
@@ -117,6 +117,13 @@ add_library(srt_dubber_core STATIC
   src/core/resync.cpp
   src/core/app_session.cpp
   src/srt/parser.cpp
+  src/srt/writer.cpp
+  src/align/text_normalize.cpp
+  src/align/aligner.cpp
+  src/align/anchors.cpp
+  src/align/language.cpp
+  src/align/yaml_lite.cpp
+  src/align/manifest.cpp
 )
 target_include_directories(srt_dubber_core PUBLIC
   ${CMAKE_SOURCE_DIR}/src
@@ -126,7 +133,49 @@ target_link_libraries(srt_dubber_core PUBLIC nlohmann_json::nlohmann_json)
 
 add_subdirectory(src)
 
+# Vosk speech recognition runtime (used by --align). Fetched per platform and
+# copied next to the binaries; the library is loaded dynamically at run time,
+# so the tool still starts (and explains what is missing) without it.
+if(WIN32)
+  set(_vosk_lib_name libvosk.dll)
+  set(_vosk_zip_dir "")
+  set(_vosk_extra_libs libgcc_s_seh-1.dll libstdc++-6.dll libwinpthread-1.dll)
+  FetchContent_Declare(vosk_runtime
+    URL https://github.com/alphacep/vosk-api/releases/download/v0.3.45/vosk-win64-0.3.45.zip
+    URL_HASH SHA256=f1dcc9cca460630f81ea8f71794f69c80bed6556d2a4e6237b5785e1d2dff34b
+  )
+elseif(APPLE)
+  set(_vosk_lib_name libvosk.dylib)
+  set(_vosk_zip_dir vosk-osx-0.3.42)
+  set(_vosk_extra_libs "")
+  FetchContent_Declare(vosk_runtime
+    URL https://github.com/alphacep/vosk-api/releases/download/v0.3.42/vosk-osx-0.3.42.zip
+    URL_HASH SHA256=65395f196c9d0583d79949142b25560acaf9c295f36284e18433097f3adb0ea1
+  )
+else()
+  set(_vosk_lib_name libvosk.so)
+  set(_vosk_zip_dir vosk-linux-x86_64-0.3.45)
+  set(_vosk_extra_libs "")
+  FetchContent_Declare(vosk_runtime
+    URL https://github.com/alphacep/vosk-api/releases/download/v0.3.45/vosk-linux-x86_64-0.3.45.zip
+    URL_HASH SHA256=bbdc8ed85c43979f6443142889770ea95cbfbc56cffb5c5dcd73afa875c5fbb2
+  )
+endif()
+FetchContent_MakeAvailable(vosk_runtime)
+
+set(_vosk_runtime_files "${vosk_runtime_SOURCE_DIR}/${_vosk_zip_dir}/${_vosk_lib_name}")
+foreach(_extra IN LISTS _vosk_extra_libs)
+  list(APPEND _vosk_runtime_files "${vosk_runtime_SOURCE_DIR}/${_extra}")
+endforeach()
+
+add_custom_target(vosk-runtime
+  COMMAND ${CMAKE_COMMAND} -E copy_if_different
+          ${_vosk_runtime_files} "$<TARGET_FILE_DIR:srt-dubber>"
+  COMMENT "Staging Vosk runtime next to srt-dubber"
+)
+
 add_executable(srt-dubber main.cpp)
+add_dependencies(srt-dubber vosk-runtime)
 target_link_libraries(srt-dubber PRIVATE srt_dubber_lib)
 target_include_directories(srt-dubber PRIVATE
   ${CMAKE_SOURCE_DIR}/src
@@ -181,6 +230,18 @@ add_executable(review-flow-tests tests/review_flow_test.cpp)
 target_link_libraries(review-flow-tests PRIVATE srt_dubber_core)
 target_include_directories(review-flow-tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME review-flow-tests COMMAND review-flow-tests)
+
+# Alignment tests (text normalization, forced alignment, SRT writer, anchors)
+add_executable(align-tests tests/align_test.cpp)
+target_link_libraries(align-tests PRIVATE srt_dubber_core)
+target_include_directories(align-tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME align-tests COMMAND align-tests)
+
+# Cue manifest tests (YAML subset, markdown/deck/srt source extraction)
+add_executable(manifest-tests tests/manifest_test.cpp)
+target_link_libraries(manifest-tests PRIVATE srt_dubber_core)
+target_include_directories(manifest-tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
+add_test(NAME manifest-tests COMMAND manifest-tests)
 
 # AppSession router state machine tests
 add_executable(app-session-tests tests/app_session_test.cpp)

@@ -57,10 +57,33 @@ function Add-GitToolsToPath {
         return
     }
 
-    $gitTools = Join-Path $env:ProgramFiles "Git\usr\bin"
-    if (Test-Path (Join-Path $gitTools "patch.exe")) {
-        $env:Path += ";$gitTools"
-        return
+    $candidates = @()
+
+    # Derive the Git install root from git.exe itself so custom install
+    # locations (for example "P:\Program Files\Git") work.
+    $git = Get-Command git -ErrorAction SilentlyContinue
+    if ($git) {
+        $gitDir = Split-Path -Parent $git.Source   # ...\Git\cmd or ...\Git\bin
+        $candidates += Join-Path (Split-Path -Parent $gitDir) "usr\bin"
+
+        $execPath = & $git.Source --exec-path 2>$null
+        if ($execPath) {
+            # ...\Git\mingw64\libexec\git-core -> ...\Git\usr\bin
+            $gitRoot = Split-Path -Parent (Split-Path -Parent (Split-Path -Parent $execPath.Trim()))
+            $candidates += Join-Path $gitRoot "usr\bin"
+        }
+    }
+
+    $candidates += Join-Path $env:ProgramFiles "Git\usr\bin"
+    if (${env:ProgramFiles(x86)}) {
+        $candidates += Join-Path ${env:ProgramFiles(x86)} "Git\usr\bin"
+    }
+
+    foreach ($dir in $candidates) {
+        if (Test-Path (Join-Path $dir "patch.exe")) {
+            $env:Path += ";$dir"
+            return
+        }
     }
 
     throw "patch.exe was not found. Install Git for Windows before building."

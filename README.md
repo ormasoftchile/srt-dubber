@@ -10,10 +10,11 @@ Record your own voice-over for SRT-subtitled videos. One take per subtitle slot,
 | C++26 compiler | clang++ 17+, g++ 14+, or Visual Studio 2022 17.10+ |
 | Git and `patch` | CMake downloads and patches FTXUI during configuration |
 | ffmpeg + ffprobe | Runtime dependency; both must be on `PATH` |
+| Vosk model | For `--align` only; downloaded automatically on first use (or `scripts/Get-VoskModel.ps1`) |
 | miniaudio.h | Place in `vendor/` (see [vendor/README.md](vendor/README.md)) |
 
-The first CMake configure also needs internet access to download FTXUI and
-nlohmann/json.
+The first CMake configure also needs internet access to download FTXUI,
+nlohmann/json, and the Vosk runtime (for `--align`).
 
 ## Build on Linux
 
@@ -94,6 +95,12 @@ srt-dubber --countdown-ms 500 input.srt input.mp4
 # Preserve matching takes after updating subtitle text or timing
 srt-dubber --resync updated.srt
 
+# Time the cues of a script against a video's audio (see below)
+srt-dubber --align script.srt episode.mp4
+
+# ...or assemble the cue script from an episode's materials first
+srt-dubber --consolidate cue-manifest.yaml
+
 # Process and measure every take without fitting the current SRT slots
 srt-dubber --prepare input.srt
 
@@ -146,6 +153,92 @@ srt-dubber --assemble-with-takes session-ID.srt session-ID.mp4 fixture-takes/
 This command is intended for tests and scripted workflows. Normal narration
 still uses the interactive microphone-recording flow.
 
+### Timing subtitles from a recording (`--align`)
+
+`--align` answers a different question: the cue texts are already known, but
+the video's timeline is not. Feed it a video (or audio file) plus the cue
+texts in spoken order — input times are ignored — and it generates a timed
+SRT from the audio itself:
+
+```sh
+# cue-manifest.yaml lists the cue sources in edit order (see below)
+srt-dubber --align cue-manifest.yaml episode.mp4
+
+# a plain SRT with the cue texts works too (times don't matter)
+srt-dubber --align script.srt episode.mp4
+
+# pin known cue timings (e.g. demo cues assembled from recorded takes)
+srt-dubber --align script.srt episode.mp4 --anchors known-timings.srt
+
+# explicit output path and speech model
+srt-dubber --align script.srt episode.mp4 --output final.srt --model path/to/vosk-model
+```
+
+How it works: ffmpeg extracts mono 16 kHz audio, [Vosk](https://alphacephei.com/vosk)
+transcribes it with word timestamps (a ~40 MB English model runs fine on CPU),
+and a global forced alignment maps the known cue texts onto the recognized
+words. Ad-libs, skipped words, and recognition slips are tolerated; cues with
+no matching speech are interpolated between their neighbours and reported as
+warnings — a run of unmatched cues usually means that material was cut from
+the edit or the order drifted. Cue texts are preserved verbatim — only the
+times change.
+
+The output defaults to `<input>-timed.srt`. With `--anchors` (or `anchors:
+true` manifest sources), cues whose normalized text matches an anchor reuse
+the anchor's times exactly (useful when part of the video already has known
+timings, such as Deckpilot recordings timed from take durations), and large
+differences between measured and anchored times are reported as drift
+warnings.
+
+### Cue manifests
+
+A cue manifest assembles the cue script from the materials an episode is
+already written in, so it never has to be hand-consolidated into one SRT.
+Sources are listed in final edit order:
+
+```yaml
+# cue-manifest.yaml
+language: english               # speech language; default is english
+sources:
+  - path: whiteboard-1.md
+    section: Spoken track        # only this markdown section
+  - path: prompter-1.md          # each paragraph is one cue
+  - path: demo-1.deck.yaml       # DeckPilot sidecar cues, in order
+  - path: clip-subs.srt
+    anchors: true                # also import its times as anchors
+  - text: "A handwritten bridging cue."
+```
+
+Supported source kinds: Markdown (paragraphs; headings skipped; `section:`
+filters to a `## <section>` block), DeckPilot sidecars (`items[].cues[]`),
+SRT (cue texts, optionally `anchors: true`), and inline `text:` cues. Paths
+are relative to the manifest; each source sets exactly one of `path:` or
+`text:`. The editorial repo's `episode-srt` skill
+(`.github/skills/episode-srt/`) authors these manifests from an episode's
+`script.md` segment map.
+
+`language` selects the speech model (names or codes work: `english`/`en`,
+`spanish`/`es`, `german`, `french`, `italian`, `portuguese`, `russian`,
+`turkish`, `ukrainian`, `dutch`, `chinese`, `japanese`, `hindi`, `persian`).
+When the language's model is not installed yet, `--align` downloads it
+one-time from [alphacephei.com/vosk/models](https://alphacephei.com/vosk/models)
+into `%LOCALAPPDATA%\srt-dubber\models` (`~/.local/share/srt-dubber/models`
+elsewhere). `--language` on the command line overrides the manifest, and
+`--model <dir>` always wins over both (no auto-download).
+
+Preview the assembled cue list (placeholder times, reviewable and
+hand-editable) before aligning:
+
+```sh
+srt-dubber --consolidate cue-manifest.yaml
+```
+
+The speech model is searched in `--model`, `VOSK_MODEL_PATH`,
+`%LOCALAPPDATA%\srt-dubber\models`, `%LOCALAPPDATA%\VirtualOverlay\models`
+(the virtual-overlay prompter's models work as-is), `./models`, and next to
+the executable. Missing models are downloaded automatically as described
+above; `scripts/Get-VoskModel.ps1` remains available for manual installs.
+
 Remote microphone quality is controlled by the remote desktop client and the
 local input device. If redirected audio is narrowband, record PCM WAV takes on
 the local computer, name them `1.wav`, `2.wav`, and so on by subtitle index,
@@ -182,16 +275,19 @@ written beside the input SRT. It is `.gitignore`d — do not commit it.
 
 ```
 src/
-  srt/          SRT parser
+  srt/          SRT parser and writer
   core/         Project state (types, load/save)
+  align/        Forced alignment (text normalization, cue timing, manifests, Vosk ASR)
   audio/        miniaudio recorder & player
   ffmpeg/       ffmpeg/ffprobe wrappers (processor, assembler)
   tui/          FTXUI screens (session, recording, review, assemble)
 main.cpp        Thin CLI dispatcher
 vendor/
   miniaudio.h   Single-header audio library (not in git)
+  vosk/         Vosk C API header and license texts (runtime fetched by CMake)
 ```
 
 Dependencies fetched automatically by CMake FetchContent:
 - [FTXUI](https://github.com/ArthurSonzogni/FTXUI) — TUI framework (pinned commit)
 - [nlohmann/json v3.11.3](https://github.com/nlohmann/json) — project.json serialization
+- [Vosk](https://github.com/alphacep/vosk-api) — speech recognition runtime for `--align`
