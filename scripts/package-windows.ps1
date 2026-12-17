@@ -120,10 +120,12 @@ function Invoke-SignAndVerify {
         [Parameter(Mandatory)]
         [string]$SignTool,
 
+        [Parameter(Mandatory)]
         [string]$CertificateThumbprint
     )
 
-    $selector = @("/sha1", ($CertificateThumbprint -replace '\s', ''))
+    $normalizedThumbprint = ($CertificateThumbprint -replace '\s', '').ToUpperInvariant()
+    $selector = @("/sha1", $normalizedThumbprint)
 
     Write-Host "Signing: $FilePath"
     $signArguments = @(
@@ -143,8 +145,7 @@ function Invoke-SignAndVerify {
     if (-not $signature.SignerCertificate) {
         throw "No signature was found on $FilePath after signing."
     }
-    if (-not [string]::IsNullOrWhiteSpace($normalizedThumbprint) -and
-        $signature.SignerCertificate.Thumbprint.ToUpperInvariant() -ne $normalizedThumbprint) {
+    if ($signature.SignerCertificate.Thumbprint.ToUpperInvariant() -ne $normalizedThumbprint) {
         throw ("$FilePath was signed by the wrong certificate: " +
                "$($signature.SignerCertificate.Subject) ($($signature.SignerCertificate.Thumbprint)). " +
                "Expected thumbprint $normalizedThumbprint.")
@@ -176,7 +177,6 @@ try {
     $msiPath = Join-Path $buildDir "srt-dubber-$productVersion-windows-x64.msi"
 
     $signTool = $null
-    $signingCert = $null
     if (-not $SkipSign) {
         $signTool = Find-SignTool
         if ([string]::IsNullOrWhiteSpace($CertificateThumbprint)) {
@@ -191,7 +191,7 @@ try {
             $CertificateThumbprint = $certificate.Thumbprint
         }
 
-        Invoke-SignAndVerify -FilePath $exePath -SignTool $signTool
+        Invoke-SignAndVerify -FilePath $exePath -SignTool $signTool -CertificateThumbprint $CertificateThumbprint
     }
 
     $wix = Get-Command wix -ErrorAction SilentlyContinue
@@ -232,7 +232,7 @@ try {
     }
 
     if (-not $SkipSign) {
-        Invoke-SignAndVerify -FilePath $msiPath -SignTool $signTool -CertificateThumbprint $signingCert.Thumbprint
+        Invoke-SignAndVerify -FilePath $msiPath -SignTool $signTool -CertificateThumbprint $CertificateThumbprint
     }
 
     Write-Host "Packaged: $msiPath"
