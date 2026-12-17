@@ -96,6 +96,178 @@ int main(int argc, char* argv[]) {
     if (argc >= 2 && std::string_view(argv[1]) == "--extract-takes")
         return speak::run_extract_takes(argc, argv);
 
+    if (argc >= 2 && std::string_view(argv[1]) == "--align") {
+        // Usage: srt-dubber --align <input.srt> <video> [--output out.srt]
+        //        [--model dir] [--anchors known.srt]
+        std::filesystem::path script_path;
+        std::filesystem::path media_path;
+        std::filesystem::path output_path;
+        std::filesystem::path anchors_path;
+        std::filesystem::path transcript_path;
+        std::string model_path;
+        std::string language;
+
+        for (int i = 2; i < argc; ++i) {
+            const std::string_view arg = argv[i];
+            if (arg == "--output" || arg == "--model" || arg == "--anchors" ||
+                arg == "--language" || arg == "--transcript") {
+                if (i + 1 >= argc) {
+                    std::println(stderr, "Error: {} requires a path argument.", arg);
+                    return 1;
+                }
+                const std::string_view value = argv[++i];
+                if (arg == "--output") {
+                    output_path = value;
+                } else if (arg == "--anchors") {
+                    anchors_path = value;
+                } else if (arg == "--language") {
+                    language = value;
+                } else if (arg == "--transcript") {
+                    transcript_path = value;
+                } else {
+                    model_path = value;
+                }
+            } else if (script_path.empty()) {
+                script_path = arg;
+            } else if (media_path.empty()) {
+                media_path = arg;
+            } else {
+                std::println(stderr, "Error: unexpected argument: {}", arg);
+                return 1;
+            }
+        }
+
+        if (script_path.empty() || media_path.empty()) {
+            std::println(stderr, "Usage: srt-dubber --align <script.srt|cue-manifest.yaml> <video> [--output out.srt] [--model dir] [--anchors known.srt]");
+            return 1;
+        }
+        if (!std::filesystem::exists(script_path)) {
+            std::println(stderr, "Error: SRT file not found: {}", script_path.string());
+            return 1;
+        }
+        if (!std::filesystem::exists(media_path)) {
+            std::println(stderr, "Error: media file not found: {}", media_path.string());
+            return 1;
+        }
+        if (!anchors_path.empty() && !std::filesystem::exists(anchors_path)) {
+            std::println(stderr, "Error: anchors SRT not found: {}", anchors_path.string());
+            return 1;
+        }
+        if (output_path.empty()) {
+            output_path = script_path.parent_path() /
+                          (script_path.stem().string() + "-timed.srt");
+        }
+
+        align::AlignFlowOptions options;
+        if (script_path.extension() == ".yaml" || script_path.extension() == ".yml") {
+            options.manifest = script_path;
+        } else {
+            options.script_srt = script_path;
+        }
+        options.media = media_path;
+        options.output_srt = output_path;
+        options.anchors_srt = anchors_path;
+        options.transcript = transcript_path;
+        options.model_path = model_path;
+        options.language = language;
+
+        auto result = align::run_align(
+            options, [](const std::string& line) { std::println("{}", line); });
+        if (!result.success) {
+            std::println(stderr, "Error: {}", result.error);
+            return 1;
+        }
+
+        for (const auto& warning : result.warnings) {
+            std::println("warning: {}", warning);
+        }
+        std::println("Aligned {} cue(s) against {} recognized word(s).",
+                     result.stats.cue_count, result.stats.asr_words);
+        std::println("  Cues matched to speech: {} / {}",
+                     result.stats.matched_cues, result.stats.cue_count);
+        std::println("  Script words matched:   {} / {}",
+                     result.stats.matched_words, result.stats.script_words);
+        if (result.stats.absent_cues > 0) {
+            std::println("  Cues not in the audio:  {} (kept in {})",
+                         result.stats.absent_cues, result.missing_srt.string());
+        }
+        std::println("Written: {}", output_path.string());
+        return 0;
+    }
+
+    if (argc >= 2 && std::string_view(argv[1]) == "--consolidate") {
+        // Usage: srt-dubber --consolidate <cue-manifest.yaml> [--output out.srt]
+        std::filesystem::path manifest_path;
+        std::filesystem::path output_path;
+
+        for (int i = 2; i < argc; ++i) {
+            const std::string_view arg = argv[i];
+            if (arg == "--output") {
+                if (i + 1 >= argc) {
+                    std::println(stderr, "Error: --output requires a path argument.");
+                    return 1;
+                }
+                output_path = argv[++i];
+            } else if (manifest_path.empty()) {
+                manifest_path = arg;
+            } else {
+                std::println(stderr, "Error: unexpected argument: {}", arg);
+                return 1;
+            }
+        }
+
+        if (manifest_path.empty()) {
+            std::println(stderr, "Usage: srt-dubber --consolidate <cue-manifest.yaml> [--output out.srt]");
+            return 1;
+        }
+        if (!std::filesystem::exists(manifest_path)) {
+            std::println(stderr, "Error: manifest not found: {}", manifest_path.string());
+            return 1;
+        }
+        if (output_path.empty()) {
+            output_path = manifest_path.parent_path() /
+                          (manifest_path.stem().string() + ".srt");
+        }
+
+        align::CueManifest manifest;
+        if (const std::string err = align::parse_manifest(manifest_path, manifest); !err.empty()) {
+            std::println(stderr, "Error: {}", err);
+            return 1;
+        }
+
+        std::vector<srt::SrtEntry> entries;
+        for (size_t i = 0; i < manifest.sources.size(); ++i) {
+            align::SourceCues cues;
+            if (const std::string err = align::extract_cues(
+                    manifest.sources[i], manifest.base_dir, cues); !err.empty()) {
+                std::println(stderr, "Error: sources[{}]: {}", i, err);
+                return 1;
+            }
+            std::println("  sources[{}]: {} cue(s)", i, cues.texts.size());
+            for (const auto& text : cues.texts) {
+                srt::SrtEntry entry;
+                entry.index = static_cast<int>(entries.size()) + 1;
+                // Placeholder slots (1 s each): the times come from --align.
+                entry.start_ms = static_cast<int64_t>(entries.size()) * 1000;
+                entry.end_ms = entry.start_ms + 1000;
+                entry.slot_duration_ms = 1000;
+                entry.text = text;
+                entries.push_back(std::move(entry));
+            }
+        }
+
+        std::string error;
+        if (!srt::write(output_path, entries, error)) {
+            std::println(stderr, "Error: {}", error);
+            return 1;
+        }
+        std::println("Consolidated {} cue(s) from {} source(s).",
+                     entries.size(), manifest.sources.size());
+        std::println("Written: {}", output_path.string());
+        std::println("(placeholder times; run --align to compute real ones)");
+        return 0;
+    }
+
     if (argc >= 2 && std::string_view(argv[1]) == "--prepare") {
         if (argc != 3) {
             std::println(stderr, "Usage: srt-dubber --prepare <input.srt>");
