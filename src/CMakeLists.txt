@@ -1,4 +1,17 @@
 add_library(srt_dubber_lib STATIC
+  speech/text.cpp
+  speech/vosk.cpp
+  speak/aligner.cpp
+  speak/selector.cpp
+  speak/segmenter.cpp
+  speak/wav_io.cpp
+  speak/extract.cpp
+  speak/refine.cpp
+  speak/live_follower.cpp
+  speak/live_engine.cpp
+  speak/pipeline.cpp
+  speak/apply.cpp
+  speak/extract_cli.cpp
   srt/parser.cpp
   core/project.cpp
   core/resync.cpp
@@ -18,12 +31,15 @@ add_library(srt_dubber_lib STATIC
   tui/screens/recording_screen.cpp
   tui/screens/review_screen.cpp
   tui/screens/assemble_screen.cpp
+  tui/screens/speak_screen.cpp
+  tui/teleprompter.cpp
 )
 
 target_link_libraries(srt_dubber_lib PUBLIC
   ftxui::screen
   ftxui::dom
   ftxui::component
+  nlohmann_json::nlohmann_json
 )
 
 target_compile_definitions(srt_dubber_lib PUBLIC

@@ -117,6 +117,9 @@ Component make_assemble_component(
                             }
                         );
 
+                        for (const auto& warning : result.warnings)
+                            post_cmd(core::AssembleCmd::ProgressLine, "⚠  " + warning);
+
                         const auto final_out = video_path.empty() ? voiceover_out : video_out;
                         if (result.success) {
                             if (video_path.empty()) {
@@ -321,6 +324,9 @@ ScreenAction run_assemble_screen(core::Project& project,
                                              "✓  Video mux complete.");
                             }
                         );
+
+                        for (const auto& warning : result.warnings)
+                            post_cmd(core::AssembleCmd::ProgressLine, "⚠  " + warning);
 
                         if (result.success) {
                             post_cmd(core::AssembleCmd::ProgressLine,

@@ -11,6 +11,8 @@ namespace ffmpeg {
 struct AssembleResult {
     bool        success {false};
     std::string error;
+    // ffmpeg warnings (dropped frames, filter reconfiguration, ...) reported even on success.
+    std::vector<std::string> warnings;
 };
 
 TimelinePlan build_timeline_plan(const std::vector<ProcessedClip>& clips);
@@ -19,7 +21,8 @@ std::string build_timeline_extension_command(
     const std::filesystem::path& input,
     const std::filesystem::path& output,
     const std::vector<TimelineHold>& holds,
-    bool source_has_audio
+    bool source_has_audio,
+    double source_fps
 );
 
 std::string build_mux_command(

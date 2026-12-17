@@ -5,7 +5,7 @@
 
 namespace core {
 
-enum class AppScreen { Session, Recording, Review, Assemble };
+enum class AppScreen { Session, Recording, Review, Assemble, Speak };
 
 struct NavState {
     AppScreen screen        = AppScreen::Session;
@@ -19,6 +19,7 @@ enum class NavCmd {
     GoRecord,
     GoReview,
     GoAssemble,
+    GoSpeak,         // → continuous narration (Speak)
     Quit,
     // From Recording screen:
     RecordingDone,   // → back to Session
@@ -27,6 +28,8 @@ enum class NavCmd {
     ReviewGoSession, // → Session
     // From Assemble screen:
     AssembleDone,    // → Session
+    // From Speak screen:
+    SpeakDone,       // → Session
 };
 
 struct NavTransition {

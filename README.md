@@ -99,6 +99,9 @@ srt-dubber --prepare input.srt
 
 # Assemble an existing project after the final video timing is known
 srt-dubber --assemble input.srt input.mp4
+
+# Split one continuous recording into per-subtitle takes (see below)
+srt-dubber --extract-takes input.srt recording.wav
 ```
 
 The application opens an interactive session:
@@ -110,12 +113,87 @@ The application opens an interactive session:
 3. Press `a` to assemble. Raw takes are trimmed, normalized, and sped up by at
   most 8% when needed to fit their SRT slots. If a take still overflows, the
   output timeline is extended with a held video frame and silent source audio.
+  Assembly checks the video frame count and end time after inserting holds and
+  after muxing, and reports FFmpeg warnings even if FFmpeg exits successfully.
 4. Assembly places every take at its SRT start time and mixes the new
   voice-over with source audio, shifting later narration by any inserted holds
   and preserving video-item audio from Deckpilot. A limiter prevents clipping.
   Videos without audio continue to work.
 
 The source video is not played inside the recording TUI.
+
+### Narrate the whole script in one go (Speak)
+
+Press `s` on the session screen. srt-dubber starts recording and shows your subtitles as a caption-style
+teleprompter that follows what you say: the line you are reading stays on a fixed reading line, words you
+have already said turn soft blue, and the next word to read is highlighted in cyan. The status line shows the
+recording time, the current clip, the take number, overall progress and whether the recogniser is following you.
+
+- Read naturally across subtitle boundaries. Your pace is never forced to match the SRT timestamps.
+- Made a mistake? Say **"sorry"** and start the clip again. The teleprompter jumps back to the start of that
+  clip and shows `↺`. If you simply start a clip over without saying anything, that is noticed too. The failed
+  attempt and the word "sorry" are left out of the final take.
+- Press `enter` (or `f`) when you are done. srt-dubber recognises the recording, cuts one take per subtitle
+  and fills them into the project. When you reach the end of the script the screen says so. `q` asks for
+  confirmation first, because leaving skips the processing; the recording is kept in `<name>-speak/pending/`.
+
+After processing, the review list (`v`) shows each clip as **accepted**, **review** (check it) or **missing**.
+If some clips already had a take you recorded earlier, srt-dubber asks whether to replace them (`enter`) or keep
+them (`n`); replaced takes are never lost: the old take and the project file are copied to `takes/previous`.
+Press `r` in the review list to re-record any single clip by hand. Then assemble (`a`) as usual.
+
+Speak needs the Vosk runtime and a model once (see below). Without them the recording still works, but the
+teleprompter cannot follow you and processing will tell you what is missing.
+
+### Extract takes from one continuous recording
+
+`--extract-takes` follows the script through a recording of the whole narration and cuts out one candidate take
+per subtitle (this is what the `s` screen runs after you finish). You can read naturally across subtitle boundaries, repeat a passage, or say "sorry" and start the
+passage again; the rejected attempt and the word "sorry" are left out of the extracted take. Recognition runs
+locally with [Vosk](https://alphacephei.com/vosk) (Windows only for now). Add `--apply` to also fill the
+takes into the project, as the `s` screen does.
+
+One-time setup (downloads the Vosk runtime and a ~40 MB English model into `%LOCALAPPDATA%\srt-dubber`):
+
+```powershell
+powershell -NoProfile -ExecutionPolicy Bypass -File .\scripts\Get-Vosk.ps1
+```
+
+Then:
+
+```sh
+srt-dubber --extract-takes narration.srt recording.wav
+```
+
+The recording must be a WAV file. Convert other formats with `ffmpeg -i in.m4a -c:a pcm_f32le recording.wav`.
+Options: `--vosk-dir DIR` and `--model DIR` to use another Vosk install or model, `--audit` to also store an
+open-vocabulary transcript, `--no-refine` to skip the second recognition pass, `--retranscribe` to ignore the
+saved transcript.
+
+The command recognises the speech twice. The first pass hears the whole recording against the whole script. Clips
+whose words were all heard are left alone; every other clip is recognised again on its own part of the recording
+against only its own words, which is more accurate. Each clip then ends up as:
+
+| Status | Meaning |
+|---|---|
+| accepted | an attempt that reads the whole clip was found and its cuts fall in quiet audio |
+| needs review | the best attempt has unrecognised or extra words, or a cut lands inside speech. The review list (`v`) says why; press `p` to listen and `o` to mark it ok |
+| missing | the clip was not read, or every attempt was rejected |
+
+Known limit: a single skipped or misread word in a long clip can still be accepted, because it is within normal
+recognition noise.
+
+Everything is stored beside the SRT in `<name>-speak/<recording hash>/`:
+
+```
+recording.wav     the original recording, copied once and kept read-only
+words.json        recognised words with timestamps (and the first-pass transcript)
+alignment.json    attempts per clip and the detected "sorry" commands
+session.json      per-clip status, per-attempt verdict and reason, cut times
+candidates/       one WAV per attempt: c<subtitle index>-<n>.wav
+```
+
+Running the command again on the same recording reuses the saved transcript and produces identical results.
 
 ### Deckpilot handoff
 
@@ -186,6 +264,8 @@ src/
   core/         Project state (types, load/save)
   audio/        miniaudio recorder & player
   ffmpeg/       ffmpeg/ffprobe wrappers (processor, assembler)
+  speech/       text normalisation and Vosk recognition (adapted from Virtual Overlay)
+  speak/        alignment, take selection, cutting and persistence for --extract-takes
   tui/          FTXUI screens (session, recording, review, assemble)
 main.cpp        Thin CLI dispatcher
 vendor/
@@ -195,3 +275,8 @@ vendor/
 Dependencies fetched automatically by CMake FetchContent:
 - [FTXUI](https://github.com/ArthurSonzogni/FTXUI) — TUI framework (pinned commit)
 - [nlohmann/json v3.11.3](https://github.com/nlohmann/json) — project.json serialization
+
+Speech recognition (`--extract-takes`) loads the [Vosk](https://alphacephei.com/vosk) runtime (Apache-2.0) at run
+time; it is not bundled and is installed by `scripts/Get-Vosk.ps1`. Parts of `src/speech/` are adapted from
+Virtual Overlay, which adapted them from [TalkPrompter](https://github.com/Sven-Bo/talkprompter)
+(MIT, Copyright (c) 2026 Sven Bosau, Bosau Digital LLC); the notice is kept in the file headers.

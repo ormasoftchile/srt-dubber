@@ -56,10 +56,7 @@ function Invoke-SignAndVerify {
         [string]$SignTool
     )
 
-    $selector = @("/a")
-    if (-not [string]::IsNullOrWhiteSpace($CertificateThumbprint)) {
-        $selector = @("/sha1", ($CertificateThumbprint -replace '\s', ''))
-    }
+    $selector = @("/sha1", ($CertificateThumbprint -replace '\s', ''))
 
     Write-Host "Signing: $FilePath"
     $signArguments = @(
@@ -102,6 +99,18 @@ try {
     $signTool = $null
     if (-not $SkipSign) {
         $signTool = Find-SignTool
+        if ([string]::IsNullOrWhiteSpace($CertificateThumbprint)) {
+            $certificate = Get-ChildItem -Path Cert:\CurrentUser\My -CodeSigningCert |
+                Where-Object { $_.HasPrivateKey -and $_.Verify() } |
+                Sort-Object NotAfter -Descending |
+                Select-Object -First 1
+            if (-not $certificate) {
+                throw "No trusted code-signing certificate with a private key was found in Cert:\CurrentUser\My. Install one, specify -CertificateThumbprint, or pass -SkipSign for an unsigned MSI."
+            }
+
+            $CertificateThumbprint = $certificate.Thumbprint
+        }
+
         Invoke-SignAndVerify -FilePath $exePath -SignTool $signTool
     }
 

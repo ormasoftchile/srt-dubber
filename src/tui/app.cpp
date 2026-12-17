@@ -5,6 +5,7 @@
 #include "tui/screens/recording_screen.hpp"
 #include "tui/screens/review_screen.hpp"
 #include "tui/screens/assemble_screen.hpp"
+#include "tui/screens/speak_screen.hpp"
 
 #include "ftxui/component/component.hpp"
 #include "ftxui/component/screen_interactive.hpp"
@@ -70,6 +71,8 @@ static Component build_component(
             return tui::make_review_component(project, player, nav.review_idx, navigate);
         case core::AppScreen::Assemble:
             return tui::make_assemble_component(project, video_path, screen, navigate);
+        case core::AppScreen::Speak:
+            return tui::make_speak_component(project, recorder, screen, navigate);
     }
     return nullptr;
 }
@@ -111,12 +114,15 @@ void ::App::run() {
             cmd = core::NavCmd::RecordingDone;
         } else if (action == tui::ScreenAction::GoSession && nav.screen == core::AppScreen::Assemble) {
             cmd = core::NavCmd::AssembleDone;
+        } else if (action == tui::ScreenAction::GoSession && nav.screen == core::AppScreen::Speak) {
+            cmd = core::NavCmd::SpeakDone;
         } else {
             // Default mapping
             switch (action) {
                 case tui::ScreenAction::GoRecord:   cmd = core::NavCmd::GoRecord;   break;
                 case tui::ScreenAction::GoReview:   cmd = core::NavCmd::GoReview;   break;
                 case tui::ScreenAction::GoAssemble: cmd = core::NavCmd::GoAssemble; break;
+                case tui::ScreenAction::GoSpeak:    cmd = core::NavCmd::GoSpeak;    break;
                 case tui::ScreenAction::GoSession:  cmd = core::NavCmd::RecordingDone; break;
                 case tui::ScreenAction::Quit:       cmd = core::NavCmd::Quit;       break;
                 default: break;

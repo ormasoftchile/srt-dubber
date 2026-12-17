@@ -1,0 +1,493 @@
+{
+ "note": "Transcript of a real Speak session (first recognition pass): the speaker is stuck on clip 4 because 'in the' is heard as 'into'.",
+ "script": [
+  "ECC Pull Requests — the new review experience",
+  "Following: the PRs you follow, grouped by readiness",
+  "Not ready yet: the first blocking reason as a chip — hover shows all of them",
+  "Authored: your team's PRs in the same grouped list",
+  "Required Reviews: the PRs waiting for your review",
+  "Gatekeeper PRs: the gatekeeper queue, in the same list"
+ ],
+ "heard": [
+  {
+   "word": "[unk]",
+   "start_ms": 0,
+   "end_ms": 570
+  },
+  {
+   "word": "requests",
+   "start_ms": 600,
+   "end_ms": 1290
+  },
+  {
+   "word": "the",
+   "start_ms": 1410,
+   "end_ms": 1560
+  },
+  {
+   "word": "new",
+   "start_ms": 1560,
+   "end_ms": 1770
+  },
+  {
+   "word": "review",
+   "start_ms": 1770,
+   "end_ms": 2160
+  },
+  {
+   "word": "experience",
+   "start_ms": 2160,
+   "end_ms": 2880
+  },
+  {
+   "word": "following",
+   "start_ms": 3720,
+   "end_ms": 4290
+  },
+  {
+   "word": "the",
+   "start_ms": 4590,
+   "end_ms": 4740
+  },
+  {
+   "word": "prs",
+   "start_ms": 4740,
+   "end_ms": 5040
+  },
+  {
+   "word": "your",
+   "start_ms": 5040,
+   "end_ms": 5159
+  },
+  {
+   "word": "follow",
+   "start_ms": 5159,
+   "end_ms": 5550
+  },
+  {
+   "word": "grouped",
+   "start_ms": 5550,
+   "end_ms": 5850
+  },
+  {
+   "word": "by",
+   "start_ms": 5850,
+   "end_ms": 6030
+  },
+  {
+   "word": "readiness",
+   "start_ms": 6030,
+   "end_ms": 6690
+  },
+  {
+   "word": "not",
+   "start_ms": 7620,
+   "end_ms": 7980
+  },
+  {
+   "word": "ready",
+   "start_ms": 7980,
+   "end_ms": 8340
+  },
+  {
+   "word": "yet",
+   "start_ms": 8340,
+   "end_ms": 8820
+  },
+  {
+   "word": "the",
+   "start_ms": 9360,
+   "end_ms": 9510
+  },
+  {
+   "word": "first",
+   "start_ms": 9510,
+   "end_ms": 9810
+  },
+  {
+   "word": "blocking",
+   "start_ms": 9810,
+   "end_ms": 10170
+  },
+  {
+   "word": "reason",
+   "start_ms": 10170,
+   "end_ms": 10620
+  },
+  {
+   "word": "as",
+   "start_ms": 10650,
+   "end_ms": 10830
+  },
+  {
+   "word": "chip",
+   "start_ms": 10920,
+   "end_ms": 11250
+  },
+  {
+   "word": "each",
+   "start_ms": 11640,
+   "end_ms": 11880
+  },
+  {
+   "word": "order",
+   "start_ms": 11880,
+   "end_ms": 12150
+  },
+  {
+   "word": "shows",
+   "start_ms": 12150,
+   "end_ms": 12510
+  },
+  {
+   "word": "of",
+   "start_ms": 12634,
+   "end_ms": 12870
+  },
+  {
+   "word": "them",
+   "start_ms": 12870,
+   "end_ms": 13140
+  },
+  {
+   "word": "sorry",
+   "start_ms": 18540,
+   "end_ms": 19020
+  },
+  {
+   "word": "not",
+   "start_ms": 20490,
+   "end_ms": 20880
+  },
+  {
+   "word": "ready",
+   "start_ms": 20880,
+   "end_ms": 21210
+  },
+  {
+   "word": "yet",
+   "start_ms": 21210,
+   "end_ms": 21660
+  },
+  {
+   "word": "the",
+   "start_ms": 22140,
+   "end_ms": 22290
+  },
+  {
+   "word": "first",
+   "start_ms": 22290,
+   "end_ms": 22620
+  },
+  {
+   "word": "blocking",
+   "start_ms": 22620,
+   "end_ms": 22980
+  },
+  {
+   "word": "reason",
+   "start_ms": 22980,
+   "end_ms": 23430
+  },
+  {
+   "word": "as",
+   "start_ms": 23460,
+   "end_ms": 23670
+  },
+  {
+   "word": "chip",
+   "start_ms": 23760,
+   "end_ms": 24090
+  },
+  {
+   "word": "each",
+   "start_ms": 24570,
+   "end_ms": 24840
+  },
+  {
+   "word": "authored",
+   "start_ms": 24870,
+   "end_ms": 25230
+  },
+  {
+   "word": "shows",
+   "start_ms": 25260,
+   "end_ms": 25650
+  },
+  {
+   "word": "of",
+   "start_ms": 25740,
+   "end_ms": 26040
+  },
+  {
+   "word": "them",
+   "start_ms": 26070,
+   "end_ms": 26430
+  },
+  {
+   "word": "sorry",
+   "start_ms": 30060,
+   "end_ms": 30540
+  },
+  {
+   "word": "not",
+   "start_ms": 31560,
+   "end_ms": 31950
+  },
+  {
+   "word": "ready",
+   "start_ms": 31980,
+   "end_ms": 32340
+  },
+  {
+   "word": "yet",
+   "start_ms": 32400,
+   "end_ms": 32850
+  },
+  {
+   "word": "the",
+   "start_ms": 33450,
+   "end_ms": 33570
+  },
+  {
+   "word": "for",
+   "start_ms": 33570,
+   "end_ms": 33671
+  },
+  {
+   "word": "first",
+   "start_ms": 33671,
+   "end_ms": 33870
+  },
+  {
+   "word": "blocking",
+   "start_ms": 33870,
+   "end_ms": 34230
+  },
+  {
+   "word": "reason",
+   "start_ms": 34230,
+   "end_ms": 34680
+  },
+  {
+   "word": "a",
+   "start_ms": 34754,
+   "end_ms": 34910
+  },
+  {
+   "word": "chip",
+   "start_ms": 34965,
+   "end_ms": 35370
+  },
+  {
+   "word": "hover",
+   "start_ms": 35940,
+   "end_ms": 36390
+  },
+  {
+   "word": "shows",
+   "start_ms": 36450,
+   "end_ms": 36900
+  },
+  {
+   "word": "all",
+   "start_ms": 36930,
+   "end_ms": 37122
+  },
+  {
+   "word": "of",
+   "start_ms": 37122,
+   "end_ms": 37260
+  },
+  {
+   "word": "them",
+   "start_ms": 37260,
+   "end_ms": 37620
+  },
+  {
+   "word": "authored",
+   "start_ms": 38910,
+   "end_ms": 39600
+  },
+  {
+   "word": "your",
+   "start_ms": 39960,
+   "end_ms": 40140
+  },
+  {
+   "word": "teams",
+   "start_ms": 40140,
+   "end_ms": 40500
+  },
+  {
+   "word": "prs",
+   "start_ms": 40500,
+   "end_ms": 41010
+  },
+  {
+   "word": "into",
+   "start_ms": 41040,
+   "end_ms": 41310
+  },
+  {
+   "word": "same",
+   "start_ms": 41310,
+   "end_ms": 41580
+  },
+  {
+   "word": "grouped",
+   "start_ms": 41580,
+   "end_ms": 41880
+  },
+  {
+   "word": "list",
+   "start_ms": 41880,
+   "end_ms": 42420
+  },
+  {
+   "word": "sorry",
+   "start_ms": 45180,
+   "end_ms": 45720
+  },
+  {
+   "word": "authored",
+   "start_ms": 46530,
+   "end_ms": 47250
+  },
+  {
+   "word": "your",
+   "start_ms": 47640,
+   "end_ms": 47850
+  },
+  {
+   "word": "teams",
+   "start_ms": 47850,
+   "end_ms": 48210
+  },
+  {
+   "word": "prs",
+   "start_ms": 48210,
+   "end_ms": 48720
+  },
+  {
+   "word": "into",
+   "start_ms": 48810,
+   "end_ms": 49080
+  },
+  {
+   "word": "same",
+   "start_ms": 49080,
+   "end_ms": 49530
+  },
+  {
+   "word": "grouped",
+   "start_ms": 49530,
+   "end_ms": 50010
+  },
+  {
+   "word": "list",
+   "start_ms": 50130,
+   "end_ms": 50700
+  },
+  {
+   "word": "sorry",
+   "start_ms": 52590,
+   "end_ms": 53100
+  },
+  {
+   "word": "authored",
+   "start_ms": 53910,
+   "end_ms": 54720
+  },
+  {
+   "word": "your",
+   "start_ms": 55050,
+   "end_ms": 55290
+  },
+  {
+   "word": "teams",
+   "start_ms": 55290,
+   "end_ms": 55770
+  },
+  {
+   "word": "pr",
+   "start_ms": 55770,
+   "end_ms": 56224
+  },
+  {
+   "word": "its",
+   "start_ms": 56224,
+   "end_ms": 56400
+  },
+  {
+   "word": "into",
+   "start_ms": 56460,
+   "end_ms": 56760
+  },
+  {
+   "word": "same",
+   "start_ms": 56771,
+   "end_ms": 57330
+  },
+  {
+   "word": "grouped",
+   "start_ms": 57390,
+   "end_ms": 57840
+  },
+  {
+   "word": "list",
+   "start_ms": 57900,
+   "end_ms": 58470
+  },
+  {
+   "word": "sorry",
+   "start_ms": 61740,
+   "end_ms": 62280
+  },
+  {
+   "word": "authored",
+   "start_ms": 63060,
+   "end_ms": 63720
+  },
+  {
+   "word": "your",
+   "start_ms": 64110,
+   "end_ms": 64350
+  },
+  {
+   "word": "teams",
+   "start_ms": 64350,
+   "end_ms": 64740
+  },
+  {
+   "word": "pr",
+   "start_ms": 64740,
+   "end_ms": 65160
+  },
+  {
+   "word": "its",
+   "start_ms": 65160,
+   "end_ms": 65370
+  },
+  {
+   "word": "into",
+   "start_ms": 65460,
+   "end_ms": 65760
+  },
+  {
+   "word": "same",
+   "start_ms": 65760,
+   "end_ms": 66300
+  },
+  {
+   "word": "grouped",
+   "start_ms": 66300,
+   "end_ms": 66720
+  },
+  {
+   "word": "list",
+   "start_ms": 66810,
+   "end_ms": 67440
+  }
+ ]
+}

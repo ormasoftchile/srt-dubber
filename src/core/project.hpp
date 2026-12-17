@@ -23,6 +23,13 @@ struct ProjectEntry {
     int64_t raw_duration_ms         = -1;
     int64_t processed_duration_ms   = -1;
     TakeStatus status               = TakeStatus::pending;
+
+    // Where the raw take came from: "speak" (cut from a continuous recording)
+    // or empty / "manual" (recorded one clip at a time). Takes without a source
+    // are treated as manual, so they are never overwritten by Speak.
+    std::string source;
+    // Non-empty when the take should be checked: the reason Speak gave.
+    std::string review;
 };
 
 class Project {

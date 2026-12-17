@@ -67,6 +67,9 @@ struct ReviewEntryRow {
     int64_t     proc_ms;       // 0 if not processed
     std::string status_label;  // "pending" | "ok" | "stretched" | "overflow"
     bool        has_take;
+    bool        needs_review = false;   // a Speak take the user should check
+    std::string review_note;
+    bool        from_speak   = false;
 };
 
 struct ReviewRenderState {

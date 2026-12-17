@@ -179,6 +179,8 @@ Project Project::load_or_create(const std::filesystem::path& srt_path) {
             e.raw_duration_ms       = json_util::get_int(obj, "raw_duration_ms", -1);
             e.processed_duration_ms = json_util::get_int(obj, "processed_duration_ms", -1);
             e.status                = take_status_from_string(json_util::get_string(obj, "status"));
+            e.source                = json_util::get_string(obj, "source");
+            e.review                = json_util::get_string(obj, "review");
             proj.entries_.push_back(std::move(e));
         }
     } else {
@@ -298,7 +300,9 @@ void Project::save() const {
             "    \"processed_take_path\": \"{}\",\n"
             "    \"raw_duration_ms\": {},\n"
             "    \"processed_duration_ms\": {},\n"
-            "    \"status\": \"{}\"\n"
+            "    \"status\": \"{}\",\n"
+            "    \"source\": \"{}\",\n"
+            "    \"review\": \"{}\"\n"
             "  }}{}\n",
             e.index,
             e.start_ms,
@@ -310,6 +314,8 @@ void Project::save() const {
             e.raw_duration_ms,
             e.processed_duration_ms,
             take_status_to_string(e.status),
+            json_util::escape(e.source),
+            json_util::escape(e.review),
             (i + 1 < entries_.size()) ? "," : ""
         );
     }

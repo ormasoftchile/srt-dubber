@@ -8,6 +8,7 @@ enum class ScreenAction {
     GoRecord,
     GoReview,
     GoAssemble,
+    GoSpeak,
     Quit,
 };
 

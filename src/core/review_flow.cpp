@@ -70,6 +70,14 @@ ReviewRenderState review_render_state(const ReviewState&               state,
         row.proc_ms      = (e.processed_duration_ms >= 0) ? e.processed_duration_ms : 0;
         row.status_label = take_status_to_string(e.status);
         row.has_take     = !e.raw_take_path.empty();
+        row.needs_review = row.has_take && !e.review.empty();
+        row.review_note  = e.review;
+        row.from_speak   = e.source == "speak";
+        // Statuses shown in the list: a clip with no take is missing, a Speak take is either
+        // accepted or needs review; hand-recorded takes keep their processing status.
+        if (!row.has_take)                                            row.status_label = "missing";
+        else if (row.needs_review)                                    row.status_label = "review";
+        else if (row.from_speak && e.status == TakeStatus::pending)   row.status_label = "accepted";
 
         rs.rows.push_back(std::move(row));
     }
