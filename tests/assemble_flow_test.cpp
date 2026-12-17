@@ -125,6 +125,25 @@ static void test_assembly_failed() {
 }
 
 // 7. Back from Idle → emits ExitToSession
+// AssemblyFailed with multi-line error - cause and proposed fix are surfaced
+// line-by-line in the log; footer keeps a single-line summary.
+static void test_assembly_failed_shows_cause_and_fix_in_log() {
+    AssembleState s{.phase = AssemblePhase::Assembling};
+    const std::string err =
+        "silence trim failed: ffmpeg was not found on PATH.\n"
+        "Fix (Windows): winget install Gyan.FFmpeg   (then restart your terminal)";
+    auto t = assemble_step(s, AssembleCmd::AssemblyFailed, err);
+    ASSERT_EQ(t.next.phase, AssemblePhase::Failed);
+    ASSERT_EQ((int)t.next.log_lines.size(), 2);
+    ASSERT_STR_EQ(t.next.log_lines[0],
+        std::string("silence trim failed: ffmpeg was not found on PATH."));
+    ASSERT_STR_EQ(t.next.log_lines[1],
+        std::string("Fix (Windows): winget install Gyan.FFmpeg   (then restart your terminal)"));
+    const auto rs = assemble_render_state(t.next);
+    ASSERT_STR_CONTAINS(rs.footer, "silence trim failed");
+    ASSERT_TRUE(rs.footer.find('\n') == std::string::npos);
+}
+
 static void test_back_from_idle() {
     AssembleState s{};
     auto t = assemble_step(s, AssembleCmd::Back);
@@ -163,6 +182,8 @@ int main() {
     run_test("progress_lines_accumulate",   test_progress_lines_accumulate);
     run_test("assembly_done",               test_assembly_done);
     run_test("assembly_failed",             test_assembly_failed);
+    run_test("assembly_failed_shows_cause_and_fix_in_log",
+                                             test_assembly_failed_shows_cause_and_fix_in_log);
     run_test("back_from_idle",              test_back_from_idle);
     run_test("back_from_assembling",        test_back_from_assembling);
     run_test("back_from_complete",          test_back_from_complete);

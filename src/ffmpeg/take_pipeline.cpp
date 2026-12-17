@@ -30,6 +30,13 @@ PrepareTakesResult prepare_takes(
     PrepareTakesResult result;
     std::filesystem::create_directories(output_dir);
 
+    // Fail fast with actionable guidance when the external tools are missing,
+    // before touching any take.
+    if (const auto tool_error = processor.check_tools(); !tool_error.empty()) {
+        result.error = tool_error;
+        return result;
+    }
+
     for (auto& entry : entries) {
         if (entry.raw_take_path.empty() || !std::filesystem::exists(entry.raw_take_path)) {
             const auto raw_candidate = output_dir.parent_path() / "takes" / (std::to_string(entry.index) + ".wav");

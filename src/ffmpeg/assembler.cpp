@@ -1,4 +1,5 @@
 #include "ffmpeg/assembler.hpp"
+#include "ffmpeg/tooling.hpp"
 
 #include <array>
 #include <charconv>
@@ -9,6 +10,7 @@
 #include <sstream>
 #include <string>
 #include <string_view>
+#include <system_error>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -33,6 +35,8 @@ constexpr std::string_view kDevNull = "2>/dev/null";
 
 static bool run_capture(const std::string& cmd, std::string& output)
 {
+    const std::string err_path = tooling::capture_file_path();
+
 #ifdef _WIN32
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
     HANDLE read_pipe, write_pipe;
@@ -89,6 +93,15 @@ static bool run_capture(const std::string& cmd, std::string& output)
         output += buffer;
     return ::pclose(pipe) == 0;
 #endif
+
+    std::ifstream in(err_path, std::ios::binary);
+    const std::string text((std::istreambuf_iterator<char>(in)),
+                            std::istreambuf_iterator<char>());
+    in.close();
+    std::error_code ec;
+    std::filesystem::remove(err_path, ec);
+    detail = tooling::tail_detail(text, 6);
+    return exit_code == 0;
 }
 
 static bool run_asm(std::string_view step, const std::string& cmd, std::string& detail,
