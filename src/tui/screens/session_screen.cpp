@@ -21,11 +21,13 @@ Component make_session_component(core::Project& project, NavigateFunc navigate) 
         int recorded  = 0;
         int processed = 0;
         int overflow  = 0;
+        int to_review = 0;
         for (const auto& e : entries) {
             if (!e.raw_take_path.empty())                                   ++recorded;
             if (e.status == core::TakeStatus::ok ||
                 e.status == core::TakeStatus::stretched)                    ++processed;
             if (e.status == core::TakeStatus::overflow)                     ++overflow;
+            if (!e.raw_take_path.empty() && !e.review.empty())              ++to_review;
         }
 
         auto stat = [](const char* label, int value) -> Element {
@@ -61,12 +63,15 @@ Component make_session_component(core::Project& project, NavigateFunc navigate) 
                 text("  "),
                 stat("recorded: ",  recorded),  text("   "),
                 stat("processed: ", processed), text("   "),
-                stat("overflow: ",  overflow),  filler(),
+                stat("overflow: ",  overflow),  text("   "),
+                to_review > 0 ? color(Color::Yellow, stat("to review: ", to_review)) : text(""),
+                filler(),
             }),
 
             // ── Menu ─────────────────────────────────────────────────
             text(""),
             text(""),
+            hbox({text("  "), dim(text("s")), text("  speak  "), dim(text("narrate the whole script in one go")), filler()}),
             hbox({text("  "), dim(text("r")), text("  record"),   filler()}),
             hbox({text("  "), dim(text("v")), text("  review"),   filler()}),
             hbox({text("  "), dim(text("a")), text("  assemble"), filler()}),
@@ -78,6 +83,7 @@ Component make_session_component(core::Project& project, NavigateFunc navigate) 
     return CatchEvent(renderer, [navigate](Event event) -> bool {
         if (!event.is_character()) return false;
         const auto ch = event.character();
+        if (ch == "s") { navigate(ScreenAction::GoSpeak, 0); return true; }
         if (ch == "r") { navigate(ScreenAction::GoRecord, 0); return true; }
         if (ch == "v") { navigate(ScreenAction::GoReview, 0); return true; }
         if (ch == "a") { navigate(ScreenAction::GoAssemble, 0); return true; }

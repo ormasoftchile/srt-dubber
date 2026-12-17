@@ -1,7 +1,9 @@
 #pragma once
 #include <filesystem>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
+#include <functional>
 #include <string>
 
 // Forward-declare ma types to avoid pulling the heavy header into every TU.
@@ -10,8 +12,15 @@ struct ma_encoder;
 
 class AudioRecorder {
 public:
+    // Receives every captured chunk (48 kHz mono float) once capture is active.
+    // Runs on the audio thread: it must not block or allocate.
+    using SampleTap = std::function<void(const float*, std::size_t)>;
+
     explicit AudioRecorder(int device_index = -1);
     ~AudioRecorder();
+
+    // Set before start(). An empty function removes the tap.
+    void set_sample_tap(SampleTap tap);
 
     // Begin capturing audio and writing to output_wav (32-bit float, mono, 48000 Hz).
     bool start(const std::filesystem::path& output_wav);
@@ -48,6 +57,7 @@ private:
     static constexpr unsigned int kWarmupSamples = 48000 / 2;
 
     int         m_device_index {-1};
+    SampleTap   m_tap;
 
     // miniaudio objects stored on the heap to keep the header include-free.
     ma_device*  m_device  {nullptr};

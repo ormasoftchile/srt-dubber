@@ -76,6 +76,8 @@ void RecordingEffectDispatcher::apply(const RecordingEffect& effect) {
             entry.raw_duration_ms = -1;
             entry.processed_duration_ms = -1;
             entry.status = TakeStatus::pending;
+            entry.source = has_audio ? "manual" : "";
+            entry.review.clear();
             project_.save();
 
         } else if constexpr (std::is_same_v<T, PlayTake>) {
@@ -103,6 +105,8 @@ void RecordingEffectDispatcher::apply(const RecordingEffect& effect) {
             e.raw_duration_ms       = -1;
             e.processed_duration_ms = -1;
             e.status                = TakeStatus::pending;
+            e.source.clear();
+            e.review.clear();
             project_.save();
 
         } else if constexpr (std::is_same_v<T, SaveProject>) {

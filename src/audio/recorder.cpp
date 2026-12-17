@@ -74,6 +74,8 @@ void AudioRecorder::data_callback(ma_device* device,
     self->m_frames_written.fetch_add(frameCount, std::memory_order_relaxed);
 
     ma_encoder_write_pcm_frames(self->m_encoder, pInput, frameCount, nullptr);
+    if (self->m_tap)
+        self->m_tap(samples, frameCount);
 }
 
 // ---------------------------------------------------------------------------
@@ -92,6 +94,12 @@ AudioRecorder::~AudioRecorder()
 
     delete m_device;
     delete m_encoder;
+}
+
+void AudioRecorder::set_sample_tap(SampleTap tap)
+{
+    if (!m_recording.load())
+        m_tap = std::move(tap);
 }
 
 // ---------------------------------------------------------------------------

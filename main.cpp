@@ -16,6 +16,7 @@
 #include "ffmpeg/take_pipeline.hpp"
 #include "tui/app.hpp"
 #include "audio/recorder.hpp"
+#include "speak/extract_cli.hpp"
 
 #ifndef SRT_DUBBER_VERSION
 #define SRT_DUBBER_VERSION "0.0.0-dev"
@@ -35,6 +36,7 @@ static void print_help() {
         "  srt-dubber --prepare <input.srt>\n"
         "  srt-dubber --assemble <input.srt> <video.mp4>\n"
         "  srt-dubber --assemble-with-takes <input.srt> <video.mp4> <takes-dir>\n"
+        "  srt-dubber --extract-takes <input.srt> <recording.wav> [--vosk-dir DIR] [--model DIR] [--audit]\n"
         "\n"
         "ARGUMENTS:\n"
         "  <input.srt>   Path to the SRT subtitle file (required)\n"
@@ -53,6 +55,7 @@ static void print_help() {
         "  --prepare          Process and measure recorded takes without fitting SRT slots\n"
         "  --assemble         Assemble an existing project with a recorded video\n"
         "  --assemble-with-takes  Import N.wav files and assemble without the TUI\n"
+        "  --extract-takes    Split one continuous recording into takes by following the script\n"
         "  --list-devices    List available audio input devices and exit\n"
         "  --version         Print version and exit\n"
         "  --help, -h        Show this help and exit\n"
@@ -89,6 +92,9 @@ int main(int argc, char* argv[]) {
             return 0;
         }
     }
+
+    if (argc >= 2 && std::string_view(argv[1]) == "--extract-takes")
+        return speak::run_extract_takes(argc, argv);
 
     if (argc >= 2 && std::string_view(argv[1]) == "--align") {
         // Usage: srt-dubber --align <input.srt> <video> [--output out.srt]
@@ -327,6 +333,8 @@ int main(int argc, char* argv[]) {
         ffmpeg::FfmpegAssembler assembler;
         const auto assembled = assembler.assemble(
             prepared.clips, 0, video_path, voiceover_path, output_path, {});
+        for (const auto& warning : assembled.warnings)
+            std::println(stderr, "Warning: {}", warning);
         if (!assembled.success) {
             std::println(stderr, "Error: {}", assembled.error);
             return 1;
@@ -380,6 +388,8 @@ int main(int argc, char* argv[]) {
         ffmpeg::FfmpegAssembler assembler;
         const auto assembled = assembler.assemble(
             prepared.clips, 0, video_path, voiceover_path, output_path, {});
+        for (const auto& warning : assembled.warnings)
+            std::println(stderr, "Warning: {}", warning);
         if (!assembled.success) {
             std::println(stderr, "Error: {}", assembled.error);
             return 1;

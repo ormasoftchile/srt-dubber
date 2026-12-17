@@ -92,6 +92,8 @@ ResyncResult resync(core::Project& project, const std::vector<srt::SrtEntry>& ne
             new_entry.raw_duration_ms       = old->raw_duration_ms;
             new_entry.processed_duration_ms = old->processed_duration_ms;
             new_entry.status                = old->status;
+            new_entry.source                = old->source;
+            new_entry.review                = old->review;
             
             ++result.matched_exact;
             
@@ -108,6 +110,8 @@ ResyncResult resync(core::Project& project, const std::vector<srt::SrtEntry>& ne
                 new_entry.raw_duration_ms       = old.raw_duration_ms;
                 new_entry.processed_duration_ms = old.processed_duration_ms;
                 new_entry.status                = old.status;
+                new_entry.source                = old.source;
+                new_entry.review                = old.review;
                 
                 old_matched[i] = true;
                 ++result.matched_by_index;

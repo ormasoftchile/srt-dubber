@@ -14,6 +14,9 @@ NavTransition nav_step(NavState state, NavCmd cmd, int payload) {
         case NavCmd::GoAssemble:
             state.screen = AppScreen::Assemble;
             break;
+        case NavCmd::GoSpeak:
+            state.screen = AppScreen::Speak;
+            break;
         case NavCmd::Quit:
             state.running = false;
             break;
@@ -28,6 +31,9 @@ NavTransition nav_step(NavState state, NavCmd cmd, int payload) {
             state.screen = AppScreen::Session;
             break;
         case NavCmd::AssembleDone:
+            state.screen = AppScreen::Session;
+            break;
+        case NavCmd::SpeakDone:
             state.screen = AppScreen::Session;
             break;
     }

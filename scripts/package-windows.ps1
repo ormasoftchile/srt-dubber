@@ -123,11 +123,7 @@ function Invoke-SignAndVerify {
         [string]$CertificateThumbprint
     )
 
-    $normalizedThumbprint = ($CertificateThumbprint -replace '\s', '').ToUpperInvariant()
-    $selector = @("/a")
-    if (-not [string]::IsNullOrWhiteSpace($normalizedThumbprint)) {
-        $selector = @("/sha1", $normalizedThumbprint)
-    }
+    $selector = @("/sha1", ($CertificateThumbprint -replace '\s', ''))
 
     Write-Host "Signing: $FilePath"
     $signArguments = @(
@@ -183,9 +179,19 @@ try {
     $signingCert = $null
     if (-not $SkipSign) {
         $signTool = Find-SignTool
-        $signingCert = Select-SigningCertificate -Thumbprint $CertificateThumbprint
-        Write-Host "Signing certificate: $($signingCert.Subject) ($($signingCert.Thumbprint))"
-        Invoke-SignAndVerify -FilePath $exePath -SignTool $signTool -CertificateThumbprint $signingCert.Thumbprint
+        if ([string]::IsNullOrWhiteSpace($CertificateThumbprint)) {
+            $certificate = Get-ChildItem -Path Cert:\CurrentUser\My -CodeSigningCert |
+                Where-Object { $_.HasPrivateKey -and $_.Verify() } |
+                Sort-Object NotAfter -Descending |
+                Select-Object -First 1
+            if (-not $certificate) {
+                throw "No trusted code-signing certificate with a private key was found in Cert:\CurrentUser\My. Install one, specify -CertificateThumbprint, or pass -SkipSign for an unsigned MSI."
+            }
+
+            $CertificateThumbprint = $certificate.Thumbprint
+        }
+
+        Invoke-SignAndVerify -FilePath $exePath -SignTool $signTool
     }
 
     $wix = Get-Command wix -ErrorAction SilentlyContinue

@@ -22,6 +22,9 @@ static std::string fmt_dur_ms(int64_t ms) {
 }
 
 static Element status_cell(const std::string& label, core::TakeStatus s) {
+    if (label == "review")   return color(Color::Yellow, bold(text(label)));
+    if (label == "missing")  return color(Color::Red, dim(text(label)));
+    if (label == "accepted") return color(Color::Green, text(label));
     switch (s) {
         case core::TakeStatus::pending:   return dim(text(label));
         case core::TakeStatus::ok:        return text(label);
@@ -29,6 +32,31 @@ static Element status_cell(const std::string& label, core::TakeStatus s) {
         case core::TakeStatus::overflow:  return color(Color::Red,    text(label));
     }
     std::unreachable();
+}
+
+// A review row says why the take needs a look, so the user can decide by listening.
+static Element why_line(const core::ReviewRenderState& rs) {
+    if (rs.selected_idx < 0 || rs.selected_idx >= static_cast<int>(rs.rows.size())) return text("");
+    const auto& r = rs.rows[static_cast<std::size_t>(rs.selected_idx)];
+    if (!r.needs_review) return text("");
+    return hbox({
+        text("  "),
+        color(Color::Yellow, text("Why: " + (r.review_note.empty() ? std::string("needs a look") : r.review_note))),
+        dim(text("  \xe2\x80\x94  p to listen; if it sounds right press o to mark it ok")),
+        filler(),
+    });
+}
+
+static const char* kReviewFooter =
+    "\xe2\x86\x91/\xe2\x86\x93 navigate  \xc2\xb7  enter/r redo  \xc2\xb7  p play  \xc2\xb7  o mark ok  \xc2\xb7  q/b back";
+
+// Clears the review flag of the selected clip. Returns true when something changed.
+static bool mark_ok(core::Project& project, int idx) {
+    auto& entries = project.entries();
+    if (idx < 0 || idx >= static_cast<int>(entries.size()) || entries[static_cast<std::size_t>(idx)].review.empty()) return false;
+    entries[static_cast<std::size_t>(idx)].review.clear();
+    project.save();
+    return true;
 }
 
 // ── Review state (shared_ptr across lambdas) ─────────────────────────────────
@@ -133,9 +161,10 @@ Component make_review_component(
             header,
             list,
             text(""),
+            why_line(rs),
             hbox({
                 text("  "),
-                dim(text("\xe2\x86\x91/\xe2\x86\x93 navigate  \xc2\xb7  enter/r redo  \xc2\xb7  p play  \xc2\xb7  q/b back")),
+                dim(text(kReviewFooter)),
                 filler(),
             }),
             text(""),
@@ -143,6 +172,7 @@ Component make_review_component(
     });
 
     return CatchEvent(renderer, [state, &project, navigate](Event event) -> bool {
+        if (event == Event::Character('o')) return mark_ok(project, state->review_state.selected_idx);
         std::string key;
         if      (event == Event::ArrowUp)   key = "\x1B[A";
         else if (event == Event::ArrowDown) key = "\x1B[B";
@@ -243,9 +273,10 @@ ScreenAction run_review_screen(core::Project& project,
             header,
             list,
             text(""),
+            why_line(rs),
             hbox({
                 text("  "),
-                dim(text("\xe2\x86\x91/\xe2\x86\x93 navigate  \xc2\xb7  enter/r redo  \xc2\xb7  p play  \xc2\xb7  q/b back")),
+                dim(text(kReviewFooter)),
                 filler(),
             }),
             text(""),
@@ -253,6 +284,7 @@ ScreenAction run_review_screen(core::Project& project,
     });
 
     auto component = CatchEvent(renderer, [&](Event event) -> bool {
+        if (event == Event::Character('o')) return mark_ok(project, review_state.selected_idx);
         std::string key;
         if      (event == Event::ArrowUp)   key = "\x1B[A";
         else if (event == Event::ArrowDown) key = "\x1B[B";

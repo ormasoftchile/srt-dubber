@@ -1,16 +1,14 @@
 #include "ffmpeg/assembler.hpp"
-#include "ffmpeg/tooling.hpp"
 
 #include <array>
+#include <charconv>
+#include <cmath>
 #include <cstdio>
-#include <cstdlib>
-#include <filesystem>
 #include <format>
-#include <fstream>
-#include <iterator>
+#include <optional>
+#include <sstream>
 #include <string>
 #include <string_view>
-#include <system_error>
 
 #ifdef _WIN32
 #include <windows.h>
@@ -33,28 +31,22 @@ constexpr std::string_view kDevNull = "2>/dev/null";
 // Helpers
 // ---------------------------------------------------------------------------
 
-// Run a command without a shell (so very long filter graphs are not limited
-// by cmd.exe line length), capturing stderr instead of discarding it. Returns
-// true on exit code 0; 'detail' receives the tail of the tool output and
-// 'exit_code' the raw exit code.
-static bool run_asm(const std::string& cmd, int& exit_code, std::string& detail)
+static bool run_capture(const std::string& cmd, std::string& output)
 {
-    const std::string err_path = tooling::capture_file_path();
-
 #ifdef _WIN32
     SECURITY_ATTRIBUTES attributes{sizeof(SECURITY_ATTRIBUTES), nullptr, TRUE};
+    HANDLE read_pipe, write_pipe;
+    if (!CreatePipe(&read_pipe, &write_pipe, &attributes, 0))
+        return false;
     HANDLE null_stream = CreateFileW(
         L"NUL", GENERIC_READ | GENERIC_WRITE,
         FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes,
         OPEN_EXISTING, FILE_ATTRIBUTE_NORMAL, nullptr);
-    HANDLE err_stream = CreateFileA(
-        err_path.c_str(), GENERIC_WRITE,
-        FILE_SHARE_READ | FILE_SHARE_WRITE, &attributes,
-        CREATE_ALWAYS, FILE_ATTRIBUTE_NORMAL, nullptr);
-    if (null_stream == INVALID_HANDLE_VALUE || err_stream == INVALID_HANDLE_VALUE) {
+    if (!SetHandleInformation(read_pipe, HANDLE_FLAG_INHERIT, 0) ||
+        null_stream == INVALID_HANDLE_VALUE) {
+        CloseHandle(read_pipe);
+        CloseHandle(write_pipe);
         if (null_stream != INVALID_HANDLE_VALUE) CloseHandle(null_stream);
-        if (err_stream != INVALID_HANDLE_VALUE) CloseHandle(err_stream);
-        exit_code = 1;
         return false;
     }
 
@@ -62,51 +54,168 @@ static bool run_asm(const std::string& cmd, int& exit_code, std::string& detail)
     startup.cb = sizeof(startup);
     startup.dwFlags = STARTF_USESTDHANDLES;
     startup.hStdInput = null_stream;
-    startup.hStdOutput = err_stream;
-    startup.hStdError = err_stream;
+    startup.hStdOutput = write_pipe;
+    startup.hStdError = write_pipe;
     PROCESS_INFORMATION process{};
     std::string command = cmd;
     const bool started = CreateProcessA(
         nullptr, command.data(), nullptr, nullptr, TRUE, CREATE_NO_WINDOW,
         nullptr, nullptr, &startup, &process) != FALSE;
     CloseHandle(null_stream);
-    CloseHandle(err_stream);
+    CloseHandle(write_pipe);
     if (!started) {
-        // The command could not be started at all: in practice the tool is
-        // not installed or not on PATH. 9009 is the cmd.exe "command not
-        // recognized" code and maps to the "missing tool" diagnosis.
-        exit_code = 9009;
-    } else {
-        const DWORD wait_result = WaitForSingleObject(process.hProcess, INFINITE);
-        DWORD code = 1;
-        if (wait_result == WAIT_OBJECT_0)
-            GetExitCodeProcess(process.hProcess, &code);
-        exit_code = static_cast<int>(code);
-        CloseHandle(process.hThread);
-        CloseHandle(process.hProcess);
+        CloseHandle(read_pipe);
+        return false;
     }
-#else
-    exit_code = std::system((cmd + " 2>\"" + err_path + "\"").c_str());
-#endif
 
-    std::ifstream in(err_path, std::ios::binary);
-    const std::string text((std::istreambuf_iterator<char>(in)),
-                            std::istreambuf_iterator<char>());
-    in.close();
-    std::error_code ec;
-    std::filesystem::remove(err_path, ec);
-    detail = tooling::tail_detail(text, 6);
-    return exit_code == 0;
+    char buffer[4096];
+    DWORD length;
+    while (ReadFile(read_pipe, buffer, sizeof(buffer), &length, nullptr) && length > 0)
+        output.append(buffer, length);
+    CloseHandle(read_pipe);
+
+    const DWORD wait_result = WaitForSingleObject(process.hProcess, INFINITE);
+    DWORD exit_code = 1;
+    const bool success = wait_result == WAIT_OBJECT_0 &&
+        GetExitCodeProcess(process.hProcess, &exit_code) && exit_code == 0;
+    CloseHandle(process.hThread);
+    CloseHandle(process.hProcess);
+    return success;
+#else
+    FILE* pipe = ::popen((cmd + " 2>&1").c_str(), "r");
+    if (!pipe) return false;
+    char buffer[4096];
+    while (fgets(buffer, sizeof(buffer), pipe))
+        output += buffer;
+    return ::pclose(pipe) == 0;
+#endif
 }
+
+static bool run_asm(std::string_view step, const std::string& cmd, std::string& detail,
+                    std::vector<std::string>& warnings)
+{
+    std::string output;
+    const bool success = run_capture(cmd, output);
+    std::istringstream lines(output);
+    std::string line;
+    std::string dropped;
+    while (std::getline(lines, line)) {
+        if (line.ends_with('\r')) line.pop_back();
+        if (line.starts_with("drop_frames=")) {
+            dropped = line.substr(12);
+        } else if (line.find("[warning]") != std::string::npos ||
+                   line.find("[error]") != std::string::npos ||
+                   line.find("Reconfiguring filter graph") != std::string::npos) {
+            detail += "\n" + line;
+        }
+    }
+    if (!dropped.empty() && dropped != "0")
+        detail += "\nffmpeg dropped " + dropped + " video frames";
+    std::istringstream found(detail);
+    while (std::getline(found, line))
+        if (!line.empty()) warnings.push_back(std::format("{}: {}", step, line));
+    if (!success && detail.empty())
+        detail = output.empty() ? "\nCould not run ffmpeg" : "\n" + output;
+    return success;
+}
+
+constexpr std::string_view kFfmpeg = "ffmpeg -y -nostdin -hide_banner -loglevel repeat+level+info -nostats -progress pipe:1";
 
 static std::string qa(const std::filesystem::path& p)
 {
     return "\"" + p.string() + "\"";
 }
 
+struct VideoFrames {
+    int64_t count = 0;
+    double first = 0;
+    double last = 0;
+    double fps = 0;
+    double start = 0;
+};
+
+static bool parse_double(std::string_view text, double& value)
+{
+    const auto [end, error] = std::from_chars(text.data(), text.data() + text.size(), value);
+    return error == std::errc{} && end == text.data() + text.size() && std::isfinite(value);
+}
+
+static std::optional<VideoFrames> probe_video(const std::filesystem::path& path, std::string& error)
+{
+    std::string output;
+    if (!run_capture(std::format("ffprobe -loglevel level+error -select_streams v:0 "
+                                 "-show_entries frame=best_effort_timestamp_time:stream=r_frame_rate:format=start_time "
+                                 "-of compact {}", qa(path)), output)) {
+        error = "ffprobe failed" + (output.empty() ? std::string{} : ": " + output);
+        return std::nullopt;
+    }
+
+    VideoFrames video;
+    std::istringstream lines(output);
+    std::string line;
+    while (std::getline(lines, line)) {
+        if (line.ends_with('\r')) line.pop_back();
+        const auto eq = line.find('=');
+        const auto value = eq == std::string::npos ? std::string_view{} : std::string_view(line).substr(eq + 1);
+        if (line.starts_with("frame|best_effort_timestamp_time=")) {
+            double pts;
+            if (!parse_double(value.substr(0, value.find('|')), pts)) {
+                error = "ffprobe did not return a video frame timestamp";
+                return std::nullopt;
+            }
+            if (video.count++ == 0) video.first = pts;
+            video.last = pts;
+        } else if (line.starts_with("stream|r_frame_rate=")) {
+            const auto slash = value.find('/');
+            double numerator, denominator;
+            if (slash != std::string_view::npos && parse_double(value.substr(0, slash), numerator) &&
+                parse_double(value.substr(slash + 1), denominator) && denominator > 0)
+                video.fps = numerator / denominator;
+        } else if (line.starts_with("format|start_time=") && value != "N/A") {
+            if (!parse_double(value, video.start)) {
+                error = "ffprobe returned an invalid container start time";
+                return std::nullopt;
+            }
+        } else if (line.find("[error]") != std::string::npos) {
+            error = line;
+            return std::nullopt;
+        }
+    }
+    if (video.count == 0) {
+        error = "ffprobe found no video frames";
+        return std::nullopt;
+    }
+    return video;
+}
+
+static bool verify_video(std::string_view step, const std::filesystem::path& path,
+                         int64_t expected_frames, double expected_last,
+                         const std::string& warnings, std::string& error)
+{
+    std::string probe_error;
+    const auto actual = probe_video(path, probe_error);
+    if (!actual) {
+        error = std::format("{} video verification failed: {}{}", step, probe_error, warnings);
+        return false;
+    }
+    if (std::abs(actual->count - expected_frames) > 2 || std::abs(actual->last - expected_last) > 0.1) {
+        error = std::format("{} video does not match the plan: got {} frames ending at {:.3f} s, "
+                            "expected {} frames ending at {:.3f} s (difference: {:+d} frames, {:+.3f} s){}",
+                            step, actual->count, actual->last, expected_frames, expected_last,
+                            actual->count - expected_frames, actual->last - expected_last, warnings);
+        return false;
+    }
+    return true;
+}
+
 static std::string seconds(int64_t milliseconds)
 {
     return std::format("{}.{:03d}", milliseconds / 1000, milliseconds % 1000);
+}
+
+static int64_t hold_frames(int64_t milliseconds, double fps)
+{
+    return std::llround(milliseconds * fps / 1000.0);
 }
 
 TimelinePlan build_timeline_plan(const std::vector<ProcessedClip>& clips)
@@ -136,22 +245,29 @@ std::string build_timeline_extension_command(
     const std::filesystem::path& input,
     const std::filesystem::path& output,
     const std::vector<TimelineHold>& holds,
-    bool source_has_audio)
+    bool source_has_audio,
+    double source_fps)
 {
     if (holds.empty()) return {};
 
     std::vector<std::string> filters;
     int64_t segment_start_ms = 0;
+    int64_t accumulated_ms = 0;
+    int64_t accumulated_frames = 0;
     for (std::size_t i = 0; i < holds.size(); ++i) {
         const auto& hold = holds[i];
         const std::string start = seconds(segment_start_ms);
         const std::string end = seconds(hold.source_time_ms);
         const std::string duration = seconds(hold.duration_ms);
+        // Round cumulative holds so fractional frames don't drift from the audio plan.
+        accumulated_ms += hold.duration_ms;
+        const auto frames = hold_frames(accumulated_ms, source_fps);
 
         filters.push_back(
             "[0:v]trim=start=" + start + ":end=" + end +
-            ",setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop_duration=" +
-            duration + "[v" + std::to_string(i) + "]");
+            ",setpts=PTS-STARTPTS,tpad=stop_mode=clone:stop=" +
+            std::to_string(frames - accumulated_frames) + "[v" + std::to_string(i) + "]");
+        accumulated_frames = frames;
         if (source_has_audio) {
             filters.push_back(
                 "[0:a:0]atrim=start=" + start + ":end=" + end +
@@ -185,7 +301,7 @@ std::string build_timeline_extension_command(
                           ":v=0:a=1[aout]");
     }
 
-    std::string cmd = std::format("ffmpeg -y -i {} -filter_complex \"", qa(input));
+    std::string cmd = std::format("{} -reinit_filter 0 -i {} -filter_complex \"", kFfmpeg, qa(input));
     for (std::size_t i = 0; i < filters.size(); ++i) {
         if (i > 0) cmd += ";";
         cmd += filters[i];
@@ -198,8 +314,7 @@ std::string build_timeline_extension_command(
         cmd += " -c:a aac -b:a 256k -ar 48000";
     else
         cmd += " -an";
-    // No shell redirection here: run_asm captures stderr itself.
-    cmd += " " + qa(output);
+    cmd += std::format(" {}", qa(output));
     return cmd;
 }
 
@@ -213,19 +328,18 @@ std::string build_mux_command(
     std::string cmd;
     if (source_has_audio) {
         cmd = std::format(
-            "ffmpeg -y -i {} -i {} -filter_complex \"[0:a:0][1:a:0]amix=inputs=2:normalize=0,alimiter=limit=0.95[mixed]\" -map 0:v:0 -map \"[mixed]\"",
-            qa(video_input), qa(voiceover_input));
+            "{} -i {} -i {} -filter_complex \"[0:a:0][1:a:0]amix=inputs=2:normalize=0,alimiter=limit=0.95[mixed]\" -map 0:v:0 -map \"[mixed]\"",
+            kFfmpeg, qa(video_input), qa(voiceover_input));
     } else {
         cmd = std::format(
-            "ffmpeg -y -i {} -i {} -map 0:v:0 -map 1:a:0",
-            qa(video_input), qa(voiceover_input));
+            "{} -i {} -i {} -map 0:v:0 -map 1:a:0",
+            kFfmpeg, qa(video_input), qa(voiceover_input));
     }
     cmd += " -map_metadata 0 -c:v copy -c:a aac -b:a 256k -ar 48000";
     if (video_duration_ms > 0) {
         cmd += std::format(" -t {}.{:03d}", video_duration_ms / 1000, video_duration_ms % 1000);
     }
-    // No shell redirection here: run_asm captures stderr itself.
-    cmd += " " + qa(video_output);
+    cmd += std::format(" {}", qa(video_output));
     return cmd;
 }
 
@@ -295,6 +409,24 @@ AssembleResult FfmpegAssembler::assemble(
     const TimelinePlan timeline = build_timeline_plan(clips);
     const bool has_video = !video_input.empty();
     const int total_steps = !has_video ? 1 : (timeline.holds.empty() ? 2 : 3);
+    int64_t expected_frames = 0;
+    double expected_last = 0;
+    double source_fps = 0;
+    if (has_video) {
+        const auto source = probe_video(video_input, res.error);
+        if (!source) {
+            res.error = "Source video verification failed: " + res.error;
+            return res;
+        }
+        if (!timeline.holds.empty() && source->fps <= 0) {
+            res.error = "Cannot plan timeline holds: source video frame rate is unavailable";
+            return res;
+        }
+        source_fps = source->fps;
+        expected_frames = source->count + hold_frames(timeline.extension_ms, source_fps);
+        expected_last = source->last - (timeline.holds.empty() ? source->start : source->first)
+            + timeline.extension_ms / 1000.0;
+    }
 
     // ------------------------------------------------------------------
     // Step 1 — build voiceover.wav
@@ -302,7 +434,7 @@ AssembleResult FfmpegAssembler::assemble(
     if (progress_cb) progress_cb(0, total_steps);
 
     // Resolve actual video duration (use provided hint if ffprobe fails).
-    int64_t vid_dur = get_video_duration_ms(video_input);
+    int64_t vid_dur = has_video ? get_video_duration_ms(video_input) : -1;
     if (vid_dur <= 0) vid_dur = video_duration_ms;
 
     std::string inputs;
@@ -321,13 +453,12 @@ AssembleResult FfmpegAssembler::assemble(
     std::format_to(std::back_inserter(filter_complex), "amix=inputs={}:normalize=0", clips.size());
 
     std::string cmd = std::format(
-        "ffmpeg -y{} -filter_complex \"{}\" {}",
-        inputs, filter_complex, qa(voiceover_out));
+        "{}{} -filter_complex \"{}\" {}",
+        kFfmpeg, inputs, filter_complex, qa(voiceover_out));
 
-    int exit_code = 0;
     std::string detail;
-    if (!run_asm(cmd, exit_code, detail)) {
-        res.error = tooling::step_failure("ffmpeg voiceover mix", "ffmpeg", exit_code, detail);
+    if (!run_asm("Voiceover mix", cmd, detail, res.warnings)) {
+        res.error = "ffmpeg voiceover mix failed" + detail;
         return res;
     }
 
@@ -341,12 +472,19 @@ AssembleResult FfmpegAssembler::assemble(
     std::filesystem::path mux_input = video_input;
     std::filesystem::path extended_input;
     const bool input_has_audio = has_audio_stream(video_input);
+    std::string extension_warnings;
     if (!timeline.holds.empty()) {
         extended_input = voiceover_out.parent_path() / ".timeline-extended.mp4";
         const std::string extend_cmd = build_timeline_extension_command(
-            video_input, extended_input, timeline.holds, input_has_audio);
-        if (!run_asm(extend_cmd, exit_code, detail)) {
-            res.error = tooling::step_failure("ffmpeg timeline extension", "ffmpeg", exit_code, detail);
+            video_input, extended_input, timeline.holds, input_has_audio, source_fps);
+        if (!run_asm("Timeline extension", extend_cmd, extension_warnings, res.warnings)) {
+            res.error = "ffmpeg timeline extension failed" + extension_warnings;
+            if (std::filesystem::exists(extended_input)) std::filesystem::remove(extended_input);
+            return res;
+        }
+        if (!verify_video("Timeline extension", extended_input, expected_frames, expected_last,
+                          extension_warnings, res.error)) {
+            std::filesystem::remove(extended_input);
             return res;
         }
         mux_input = extended_input;
@@ -360,13 +498,18 @@ AssembleResult FfmpegAssembler::assemble(
         mux_input, voiceover_out, video_out, vid_dur + timeline.extension_ms,
         input_has_audio);
 
-    if (!run_asm(mux_cmd, exit_code, detail)) {
-        if (!extended_input.empty()) std::filesystem::remove(extended_input);
-        res.error = tooling::step_failure("ffmpeg mux", "ffmpeg", exit_code, detail);
+    std::string mux_warnings;
+    const bool muxed = run_asm("Final mux", mux_cmd, mux_warnings, res.warnings);
+    if (!extended_input.empty()) std::filesystem::remove(extended_input);
+    if (!muxed) {
+        res.error = "ffmpeg mux failed" + mux_warnings;
         return res;
     }
-
-    if (!extended_input.empty()) std::filesystem::remove(extended_input);
+    if (!verify_video("Final mux", video_out, expected_frames, expected_last,
+                      extension_warnings + mux_warnings, res.error)) {
+        std::filesystem::remove(video_out);
+        return res;
+    }
 
     if (progress_cb) progress_cb(total_steps, total_steps);
 

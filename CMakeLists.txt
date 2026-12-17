@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(srt-dubber VERSION 0.2.0 LANGUAGES CXX)
+project(srt-dubber VERSION 0.3.3 LANGUAGES CXX)
 
 # Install git hooks so secret scanning runs before every commit.
 # Safe to run repeatedly; skipped in CI (no .git dir).
@@ -248,6 +248,46 @@ add_executable(app-session-tests tests/app_session_test.cpp)
 target_link_libraries(app-session-tests PRIVATE srt_dubber_core)
 target_include_directories(app-session-tests PRIVATE ${CMAKE_SOURCE_DIR}/src)
 add_test(NAME app-session-tests COMMAND app-session-tests)
+
+# Speak: alignment and take selection over the 18 validation scenarios
+add_executable(speak-scenarios-tests tests/speak_scenarios_test.cpp)
+target_link_libraries(speak-scenarios-tests PRIVATE srt_dubber_lib)
+target_include_directories(speak-scenarios-tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
+add_test(NAME speak-scenarios-tests COMMAND speak-scenarios-tests)
+
+# Speak: cut points and clip extraction on rendered audio
+add_executable(speak-segmenter-tests tests/speak_segmenter_test.cpp)
+target_link_libraries(speak-segmenter-tests PRIVATE srt_dubber_lib)
+target_include_directories(speak-segmenter-tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
+add_test(NAME speak-segmenter-tests COMMAND speak-segmenter-tests)
+
+# Speak: extraction pipeline, fixtures and persistence
+add_executable(speak-extract-tests tests/speak_extract_test.cpp)
+target_link_libraries(speak-extract-tests PRIVATE srt_dubber_lib)
+target_include_directories(speak-extract-tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
+add_test(NAME speak-extract-tests COMMAND speak-extract-tests)
+
+# Speak: live position tracking
+add_executable(speak-live-tests tests/speak_live_test.cpp)
+target_link_libraries(speak-live-tests PRIVATE srt_dubber_lib)
+target_include_directories(speak-live-tests PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
+target_compile_definitions(speak-live-tests PRIVATE SPEAK_FIXTURES_DIR="${CMAKE_SOURCE_DIR}/tests/fixtures")
+add_test(NAME speak-live-tests COMMAND speak-live-tests)
+
+# Prints the Speak caption view at chosen reading positions (manual verification)
+add_executable(speak-screen-preview tools/speak_screen_preview.cpp)
+target_link_libraries(speak-screen-preview PRIVATE srt_dubber_lib)
+target_include_directories(speak-screen-preview PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
+# Feeds a WAV through the live engine like the microphone would (manual verification)
+add_executable(speak-live-harness tools/speak_live_harness.cpp)
+target_link_libraries(speak-live-harness PRIVATE srt_dubber_lib)
+target_include_directories(speak-live-harness PRIVATE ${CMAKE_SOURCE_DIR}/src)
+
+# Writes the S01..S18 scenario fixtures (audio, truth and transcript) for manual runs
+add_executable(speak-fixtures tools/speak_fixtures.cpp)
+target_link_libraries(speak-fixtures PRIVATE srt_dubber_lib)
+target_include_directories(speak-fixtures PRIVATE ${CMAKE_SOURCE_DIR}/src ${CMAKE_SOURCE_DIR}/tests)
 
 # Multi-screen app harness (nav + all screen machines, no audio/TUI)
 add_executable(app-harness tools/app_harness.cpp)

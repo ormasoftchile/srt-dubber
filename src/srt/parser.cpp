@@ -66,6 +66,15 @@ std::vector<SrtEntry> SrtParser::parse(const std::filesystem::path& path) {
     std::vector<SrtEntry> entries;
     std::string line;
 
+    // Windows editors save UTF-8 files with a byte order mark; it would hide the first entry.
+    if (file.peek() == 0xEF) {
+        char bom[3] = {};
+        file.read(bom, 3);
+        if (!(file.gcount() == 3 && bom[0] == '\xEF' && bom[1] == '\xBB' && bom[2] == '\xBF')) {
+            file.clear();
+            file.seekg(0);
+        }
+    }
     // State machine: each block is [index] [timecode] [text lines...] [blank]
     while (std::getline(file, line)) {
         auto trimmed = trim(line);

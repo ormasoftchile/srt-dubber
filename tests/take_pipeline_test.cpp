@@ -458,12 +458,12 @@ static void test_timeline_extension_holds_video_and_source_audio() {
     };
 
     const auto command = ffmpeg::build_timeline_extension_command(
-        "source.mp4", "extended.mp4", holds, true);
+        "source.mp4", "extended.mp4", holds, true, 30);
 
     ASSERT_TRUE(command.find("trim=start=0.000:end=14.790") != std::string::npos);
-    ASSERT_TRUE(command.find("tpad=stop_mode=clone:stop_duration=0.794") != std::string::npos);
+    ASSERT_TRUE(command.find("tpad=stop_mode=clone:stop=24[v0]") != std::string::npos);
     ASSERT_TRUE(command.find("apad=pad_dur=0.794") != std::string::npos);
-    ASSERT_TRUE(command.find("tpad=stop_mode=clone:stop_duration=0.209") != std::string::npos);
+    ASSERT_TRUE(command.find("tpad=stop_mode=clone:stop=6[v1]") != std::string::npos);
     ASSERT_TRUE(command.find("apad=pad_dur=0.209") != std::string::npos);
     ASSERT_TRUE(command.find("concat=n=3:v=1:a=0[vout]") != std::string::npos);
     ASSERT_TRUE(command.find("concat=n=3:v=0:a=1[aout]") != std::string::npos);
@@ -665,6 +665,79 @@ static void test_assembler_handles_long_filter_command() {
     fs::remove_all(root);
 }
 
+static void test_assembler_checks_video_at_both_steps() {
+    namespace fs = std::filesystem;
+    const auto root = fs::temp_directory_path() / ("srt-dubber-hold-test-" +
+        std::to_string(std::chrono::steady_clock::now().time_since_epoch().count()));
+    fs::create_directories(root);
+    const auto quote = [](const fs::path& path) { return "\"" + path.string() + "\""; };
+    const auto list = root / "segments.txt";
+    {
+        std::ofstream out(list);
+        for (int i = 0; i < 3; ++i)
+            out << "file 'segment" << i << ".mp4'\n";
+    }
+    const auto source = root / "source.mp4";
+    bool ready = true;
+    for (int i = 0; i < 3 && ready; ++i) {
+        const auto segment = root / ("segment" + std::to_string(i) + ".mp4");
+        ready = std::system((std::string("ffmpeg -v error -f lavfi -i testsrc2=s=160x90:r=30 "
+            "-t 2 -c:v libx264 -preset ultrafast -chroma_sample_location ") +
+            (i == 1 ? "center " : "left ") + quote(segment)).c_str()) == 0;
+    }
+    ready = ready && std::system(("ffmpeg -v error -f concat -safe 0 -i " + quote(list) +
+        " -c copy " + quote(source)).c_str()) == 0;
+    ASSERT_TRUE(ready);
+    if (!ready) {
+        fs::remove_all(root);
+        return;
+    }
+
+    const auto take = root / "take.wav";
+    const auto voice = root / "voice.wav";
+    const auto output = root / "output.mp4";
+    const auto extended = root / ".timeline-extended.mp4";
+    write_test_wav(take);
+    ffmpeg::FfmpegAssembler assembler;
+    std::vector<ffmpeg::ProcessedClip> clips = {
+        {.path = take, .start_ms = 0, .duration_ms = 1500, .slot_duration_ms = 1000},
+        {.path = take, .start_ms = 2500, .duration_ms = 1500, .slot_duration_ms = 1000}
+    };
+    std::vector<ffmpeg::ProcessedClip> fractional_holds;
+    for (int i = 0; i < 8; ++i)
+        fractional_holds.push_back({.path = take, .start_ms = i * 600,
+                                   .duration_ms = 915, .slot_duration_ms = 400});
+    auto result = assembler.assemble(fractional_holds, 0, source, voice, output, {});
+    if (!result.success) std::fprintf(stderr, "%s\n", result.error.c_str());
+    ASSERT_TRUE(result.success);
+
+    // Two hold points between the same pair of source frames leave tpad no frame to clone.
+    auto empty_segment = clips;
+    empty_segment[0].start_ms = 1;
+    empty_segment[1].start_ms = 2;
+    result = assembler.assemble(empty_segment, 0, source, voice, output, {});
+    ASSERT_TRUE(!result.success);
+    ASSERT_TRUE(result.error.find("Timeline extension video does not match the plan") != std::string::npos);
+    ASSERT_TRUE(result.error.find("-15 frames") != std::string::npos);
+    ASSERT_TRUE(!fs::exists(extended));
+
+    result = assembler.assemble(clips, 0, source, voice, output, [&](int step, int total) {
+        if (step != total - 1) return;
+        const auto truncated = root / "short.mp4";
+        const bool cut = std::system(("ffmpeg -v error -i " + quote(extended) +
+            " -t 2 -c copy " + quote(truncated)).c_str()) == 0;
+        ASSERT_TRUE(cut);
+        if (cut) {
+            fs::remove(extended);
+            fs::rename(truncated, extended);
+        }
+    });
+    ASSERT_TRUE(!result.success);
+    ASSERT_TRUE(result.error.find("Final mux video does not match the plan") != std::string::npos);
+    ASSERT_TRUE(!fs::exists(output));
+    fs::remove_all(root);
+}
+
 int main() {
     test_processes_raw_take_and_updates_entry();
     test_prepares_narration_without_fitting_provisional_slot();
@@ -687,6 +760,7 @@ int main() {
     test_assembler_error_shows_tool_output();
     test_assembler_handles_empty_video_cleanly();
     test_assembler_handles_long_filter_command();
+    test_assembler_checks_video_at_both_steps();
 
     if (failures == 0) {
         std::printf("All take pipeline tests passed.\n");

@@ -42,6 +42,8 @@ static std::optional<NavCmd> parse_nav_cmd(const std::string& s) {
     if (s == "ReviewGoRecord")  return NavCmd::ReviewGoRecord;
     if (s == "ReviewGoSession") return NavCmd::ReviewGoSession;
     if (s == "AssembleDone")    return NavCmd::AssembleDone;
+    if (s == "GoSpeak")         return NavCmd::GoSpeak;
+    if (s == "SpeakDone")       return NavCmd::SpeakDone;
     return std::nullopt;
 }
 
@@ -61,6 +63,7 @@ static std::string screen_name(AppScreen s) {
         case AppScreen::Recording: return "recording";
         case AppScreen::Review:    return "review";
         case AppScreen::Assemble:  return "assemble";
+        case AppScreen::Speak:     return "speak";
     }
     return "unknown";
 }
@@ -184,6 +187,9 @@ static json screen_state_json(AppScreen                  screen,
             auto rs = assemble_render_state(assemble);
             return assemble_render_to_json(rs);
         }
+
+        case AppScreen::Speak:
+            return {{"type", "speak"}};
     }
     return {};
 }
